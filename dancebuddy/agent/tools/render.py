@@ -122,7 +122,7 @@ RENDER_SPEC = {
                        "preview (default true) = fast, half size; false = the final full-size render. "
                        "layout: side_by_side (default) = dancer | character; overlay = the character small, "
                        "standing on the floor beside the dancer inside the dancer's own video (always full size; "
-                       "scale = its height / the dancer's, default 0.45; depth 0-1, default 0.8 = a step behind "
+                       "scale = its height / the dancer's, default 0.3; depth, default 1.12 = a step in front of "
                        "the dancer; side left/right/auto).",
         "parameters": {"type": "object", "properties": {
             "system": {"type": "string"}, "preview": {"type": "boolean"},
@@ -147,7 +147,7 @@ def render_video(run_dir: Path | None, char: Path | None, a: dict) -> dict:
     if a.get("layout") == "overlay":  # a half-size cut-out looks blurry once scaled into the video, so full size
         from dancebuddy.agent.tools.overlay import overlay
         frames = render_system(run_dir, system, char, a.get("engine", "eevee"), transparent=True)
-        out = overlay(run_dir, system, scale=a.get("scale", 0.45), depth=a.get("depth", 0.8),
+        out = overlay(run_dir, system, scale=a.get("scale", 0.3), depth=a.get("depth", 1.12),
                       side=a.get("side", "auto"))
     else:
         frames = render_system(run_dir, system, char, a.get("engine", "eevee"), preview=preview)

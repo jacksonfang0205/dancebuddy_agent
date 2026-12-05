@@ -55,10 +55,10 @@ class _PersonMask:
         return cv2.GaussianBlur(np.clip((m - 0.3) / 0.4, 0, 1), (0, 0), 1.5)
 
 
-def overlay(run_dir: Path, system: str, preview: bool = False, scale: float = 0.45, depth: float = 0.8,
+def overlay(run_dir: Path, system: str, preview: bool = False, scale: float = 0.3, depth: float = 1.12,
             side: str = "auto", tuck: float = 0.25, shadow: bool = True) -> Path:
     """The dancer's video with the character standing beside them. scale: its height as a fraction of the dancer's
-    if it stood level with them; depth (0-1]: how far back it stands (smaller and higher up in the picture, behind the
+    if it stood level with them; depth: 1 = level with the dancer, more = in front (bigger, lower), less = further back (smaller, behind the
     dancer); side: 'left', 'right' or the one with more room; tuck: how much of it may be behind the dancer's legs.
     Writes <run>/overlay_<system>[_preview].mp4 with the clip's sound."""
     from dancebuddy.agent.tools.render import frames_dir
@@ -89,6 +89,9 @@ def overlay(run_dir: Path, system: str, preview: bool = False, scale: float = 0.
     centre_col = float(np.median((bx[:, 0] + bx[:, 2]) / 2))
 
     ground = d["horizon"] + (d["ground"] - d["horizon"]) * depth
+    ground = min(ground, H - 0.01 * H)  # in front of the dancer, the floor runs out at the bottom of the picture
+    if depth > 1:
+        tuck = 0.0  # in front, it would cover the dancer's leg
     k = scale * depth * d["height"] / char_h
     out_w = char_w * k
     room = {"left": d["left"], "right": W - d["right"]}
