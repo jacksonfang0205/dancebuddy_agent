@@ -28,6 +28,7 @@ def parse():
     p.add_argument("--engine", default="auto")
     p.add_argument("--width", type=int, default=540)
     p.add_argument("--height", type=int, default=960)
+    p.add_argument("--transparent", action="store_true", help="no floor or background (RGBA frames)")
     p.add_argument("--max-frames", type=int, default=0)
     p.add_argument("--save-blend", default="", help="optionally save the animated .blend here")
     return p.parse_args(argv)
@@ -69,7 +70,7 @@ def main():
 
     if a.save_blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.save_blend))
-    setup_render(a.engine, a.width, a.height)
+    setup_render(a.engine, a.width, a.height, a.transparent)
     os.makedirs(a.frames, exist_ok=True)
     scene.render.filepath = os.path.join(os.path.abspath(a.frames), "frame_")
     bpy.ops.render.render(animation=True)

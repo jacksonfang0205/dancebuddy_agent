@@ -34,10 +34,16 @@ def run(cmd: list[str], quiet: bool = False) -> None:
     subprocess.run(cmd, check=True, **({"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL} if quiet else {}))
 
 
+def frames_dir(preview: bool, transparent: bool = False) -> str:
+    return ("cutout_" if transparent else "") + ("preview" if preview else "frames")
+
+
 def render_system(run_dir: Path, system: str, char: Path, engine: str = "cycles", width: int = 540,
-                  height: int = 960, fps: float = 30, preview: bool = False, max_frames: int = 0) -> Path | None:
+                  height: int = 960, fps: float = 30, preview: bool = False, max_frames: int = 0,
+                  transparent: bool = False) -> Path | None:
     """Render <run>/<system>/curves.json at `fps` (a 60 fps clip renders every other frame; 0 = the clip's own) into
-    <system>/frames, or a quick half-size look (EEVEE, textured) into <system>/preview."""
+    <system>/frames, or a quick half-size look (EEVEE, textured) into <system>/preview. transparent: just the
+    character on a clear background (RGBA), into <system>/cutout[_preview], for overlay()."""
     curves_path = Path(run_dir) / system / "curves.json"
     if not curves_path.exists():
         print(f"skip {system}: no {curves_path}")
@@ -45,7 +51,7 @@ def render_system(run_dir: Path, system: str, char: Path, engine: str = "cycles"
     curves = json.loads(curves_path.read_text())
     src_fps = float(curves["fps"])
     step = max(1, int(round(src_fps / fps))) if fps else 1
-    frames = Path(run_dir) / system / ("preview" if preview else "frames")
+    frames = Path(run_dir) / system / frames_dir(preview, transparent)
     if frames.exists():
         shutil.rmtree(frames)
     frames.mkdir(parents=True)
@@ -63,6 +69,8 @@ def render_system(run_dir: Path, system: str, char: Path, engine: str = "cycles"
             "--engine", engine, "--width", str(width), "--height", str(height)]
     if max_frames:
         args += ["--max-frames", str(max_frames)]
+    if transparent:
+        args.append("--transparent")
     print(f"render {system}: {engine} {width}x{height} at {src_fps / step:g} fps -> {frames}")
     run(blender_cmd("render_curves.py", args))
     return frames
@@ -110,11 +118,19 @@ def compose(run_dir: Path, systems: list[str], preview: bool = False, height: in
 RENDER_SPEC = {
     "type": "function", "function": {
         "name": "render_video",
-        "description": "Render a kept version (keep_attempt) in Blender and put it next to the dancer with FFmpeg. "
-                       "preview (default true) = fast, half size; false = the final full-size render.",
-        "parameters": {"type": "object", "properties": {"system": {"type": "string"}, "preview": {"type": "boolean"},
-                                                        "engine": {"type": "string", "enum": ["eevee", "cycles"]}},
-                       "required": ["system"]}}}
+        "description": "Render a kept version (keep_attempt) in Blender and put it with the dancer with FFmpeg. "
+                       "preview (default true) = fast, half size; false = the final full-size render. "
+                       "layout: side_by_side (default) = dancer | character; overlay = the character small, "
+                       "standing on the floor beside the dancer inside the dancer's own video (always full size; "
+                       "scale = its height / the dancer's, default 0.45; depth 0-1, default 0.8 = a step behind "
+                       "the dancer; side left/right/auto).",
+        "parameters": {"type": "object", "properties": {
+            "system": {"type": "string"}, "preview": {"type": "boolean"},
+            "engine": {"type": "string", "enum": ["eevee", "cycles"]},
+            "layout": {"type": "string", "enum": ["side_by_side", "overlay"]},
+            "scale": {"type": "number"}, "depth": {"type": "number"},
+            "side": {"type": "string", "enum": ["auto", "left", "right"]}},
+            "required": ["system"]}}}
 
 
 def render_video(run_dir: Path | None, char: Path | None, a: dict) -> dict:
@@ -128,8 +144,14 @@ def render_video(run_dir: Path | None, char: Path | None, a: dict) -> dict:
         return {"error": f"no kept version {system}: keep_attempt first"}
     preview = a.get("preview", True)
     t0 = time.time()
-    frames = render_system(run_dir, system, char, a.get("engine", "eevee"), preview=preview)
-    out = compose(run_dir, [system], preview)
+    if a.get("layout") == "overlay":  # a half-size cut-out looks blurry once scaled into the video, so full size
+        from dancebuddy.agent.tools.overlay import overlay
+        frames = render_system(run_dir, system, char, a.get("engine", "eevee"), transparent=True)
+        out = overlay(run_dir, system, scale=a.get("scale", 0.45), depth=a.get("depth", 0.8),
+                      side=a.get("side", "auto"))
+    else:
+        frames = render_system(run_dir, system, char, a.get("engine", "eevee"), preview=preview)
+        out = compose(run_dir, [system], preview)
     rel = lambda p: str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else str(p)  # noqa: E731
     return {"video": rel(out), "frames": rel(frames), "seconds": round(time.time() - t0, 1),
             "first_frame": rel(frames / "frame_0001.png")}

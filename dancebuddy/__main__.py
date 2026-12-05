@@ -11,6 +11,7 @@ Per dance:
   python -m dancebuddy agent    runs/my                # the agent: read, plan, act, check, look, revise
   python -m dancebuddy render   runs/my                # executor: render the agent's result (Cycles, 30 fps)
   python -m dancebuddy compose  runs/my                # dancer | agent side by side
+  python -m dancebuddy overlay  runs/my                # or: the character inside the dancer's own video
   python -m dancebuddy demo     VIDEO runs/my          # all of the above, in order
   python -m dancebuddy replay   runs/my PLAN.json      # carry out a saved plan again, without the LLM
 
@@ -117,11 +118,20 @@ def cmd_replay(a):
 
 def cmd_render(a):
     for s in a.systems:
-        render_system(Path(a.run), s, a.char, a.engine, a.width, a.height, a.fps, a.preview, a.max_frames)
+        render_system(Path(a.run), s, a.char, a.engine, a.width, a.height, a.fps, a.preview, a.max_frames,
+                      a.transparent)
 
 
 def cmd_compose(a):
     compose(Path(a.run), a.systems, a.preview, a.height)
+
+
+def cmd_overlay(a):
+    from dancebuddy.agent.tools.overlay import overlay
+    for s in a.systems:
+        if a.char is not None:
+            render_system(Path(a.run), s, a.char, a.engine, a.width, a.height, 30, a.preview, a.max_frames, True)
+        overlay(Path(a.run), s, a.preview, a.scale, a.depth, a.side, shadow=not a.no_shadow)
 
 
 def cmd_demo(a):
@@ -214,8 +224,17 @@ def main(argv=None):
     s.add_argument("--systems", nargs="+", default=["agent"]); s.add_argument("--max-frames", type=int, default=0)
     s.add_argument("--fps", type=float, default=30, help="render frame rate (0 = the clip's own; default 30)")
     s.add_argument("--preview", action="store_true", help="quick half-size preview into <system>/preview")
+    s.add_argument("--transparent", action="store_true", help="character only, clear background (for overlay)")
     s = add(sub, "compose", cmd_compose, "run"); s.add_argument("--systems", nargs="+", default=["agent"])
     s.add_argument("--preview", action="store_true"); s.add_argument("--height", type=int, default=960)
+    s = add(sub, "overlay", cmd_overlay, "run"); render_opts(s)
+    s.add_argument("--char", type=Path, help="render the transparent frames with this character first")
+    s.add_argument("--systems", nargs="+", default=["agent"]); s.add_argument("--max-frames", type=int, default=0)
+    s.add_argument("--preview", action="store_true")
+    s.add_argument("--scale", type=float, default=0.45, help="character height / dancer height (before depth)")
+    s.add_argument("--depth", type=float, default=0.8, help="1 = level with the dancer; less = further back")
+    s.add_argument("--side", default="auto", choices=["auto", "left", "right"])
+    s.add_argument("--no-shadow", action="store_true")
     s = add(sub, "demo", cmd_demo, "video", "run"); char_opt(s); render_opts(s); agent_opts(s)
     s.add_argument("--max-seconds", type=float); s.add_argument("--preview", action="store_true")
 
