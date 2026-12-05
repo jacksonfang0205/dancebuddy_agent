@@ -47,7 +47,7 @@ def setup_stage(target_z=0.95, height=1.9):
     scene.camera = cam
 
 
-def setup_render(engine="auto", width=540, height=960):
+def setup_render(engine="auto", width=540, height=960, transparent=False):
     scene = bpy.context.scene
     engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
     if engine == "auto":
@@ -72,6 +72,12 @@ def setup_render(engine="auto", width=540, height=960):
     scene.render.resolution_y = height
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
+    if transparent:  # only the character, on a clear background, for laying over the dancer's own video
+        scene.render.film_transparent = True
+        scene.render.image_settings.color_mode = "RGBA"
+        for ob in scene.objects:
+            if ob.name.startswith("Floor"):
+                ob.hide_render = True
     try:
         scene.view_settings.view_transform = "Standard"
     except TypeError:

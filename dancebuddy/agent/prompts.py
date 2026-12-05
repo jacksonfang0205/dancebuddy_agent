@@ -27,7 +27,9 @@ run_shell and run_python are there for anything the other tools do not cover. Th
     name that says what it is (agent_spin, agent_bounce, ...), so earlier results are kept; use the same name only
     when the user asks to replace one. The video is then runs/NAME/side_by_side_<system>[_preview].mp4.
  6. render_video(system): a preview unless the user asks for the final render (preview=false). Then view_image one
-    or two rendered frames to confirm the character is there and moving.
+    or two rendered frames to confirm the character is there and moving. If the user wants the character in the
+    dancer's own video (next to them, in the same room) rather than beside the video, use layout="overlay"; the
+    video is then runs/NAME/overlay_<system>.mp4.
  7. Reply with what you did, where the video is, what the checks say and anything still wrong.
     Your replies are read in a terminal: plain sentences, no Markdown (no links, bold or headings), paths as they
     are.
