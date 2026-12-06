@@ -124,12 +124,13 @@ def solo(run_dir: Path, system: str, preview: bool = False) -> Path:
     r = json.loads(info.read_text())["fps"] if info.exists() else score["fps"]
     music = score.get("music")
     inputs = ["-framerate", f"{r:g}", "-start_number", "1", "-i", str(fr / "frame_%04d.png")]
+    maps = ["-map", "0:v"]
     if music and Path(music).exists():
         inputs += ["-i", music]
+        maps += ["-map", "1:a?", "-c:a", "aac", "-shortest"]
     out = run_dir / f"dance_{system}{'_preview' if preview else ''}.mp4"
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", *inputs, "-map", "0:v", "-map", "1:a?", "-vf",
-           "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-c:a", "aac", "-shortest", "-pix_fmt", "yuv420p",
-           str(out)]
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", *inputs, *maps, "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out)]
     subprocess.run(cmd, check=True)
     print(f"wrote {out}")
     return out

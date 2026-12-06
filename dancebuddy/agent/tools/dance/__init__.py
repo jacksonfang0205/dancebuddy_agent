@@ -91,7 +91,9 @@ class Toolbox:
         self.looks: list[dict] = []
 
     def specs(self) -> list[dict]:
-        off = {"look_at_frames": not self.use["looks"], "check_arm_geometry": not self.use["geometry"]}
+        off = {"look_at_frames": not self.use["looks"], "check_arm_geometry": not self.use["geometry"],
+               # a new_dance run has no dancer: nothing to read about one (the tools still answer if called)
+               "get_dance_signals": self.mode == "compose", "get_leg_events": self.mode == "compose"}
         return [s for name, s in SPECS.items() if not off.get(name, False)]
 
     def missing(self) -> list[str]:
@@ -99,6 +101,8 @@ class Toolbox:
                                ("writing your own moves", "moves")) if not self.use[k]]
 
     def call_dict(self, name: str, args: dict) -> dict:
+        if name in ("get_dance_signals", "get_leg_events") and self.mode == "compose":
+            return {"error": self.NO_DANCER}
         if name not in {s["function"]["name"] for s in self.specs()}:
             return {"error": f"unknown tool {name}"}
         return getattr(self, "t_" + name)(args)
