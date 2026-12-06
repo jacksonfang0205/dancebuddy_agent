@@ -61,7 +61,10 @@ tools are:
 | Tool | What it does |
 |---|---|
 | `find_files`, `list_characters` | find dance videos and `.glb` models; list the plush characters that are already rigged |
-| `perceive_dance` | MediaPipe pose on the video, then beats, accents, move units and the dancer's signals |
+| `detect_pose` | MediaPipe pose on the video, then beats, accents, move units and the dancer's signals (only to copy a dancer) |
+| `detect_beats` | the music alone (tempo, beats, downbeats, strong beats) from a song or a video's sound |
+| `describe_segment` | a vision model describes a stretch of video (turns, floor work, hidden limbs) |
+| `new_dance` | a run with no dancer, on the music's beats or a tempo, for the agent to compose with its plan |
 | `import_character` | import a `.glb` and build the soft rig (works best on plush-like bodies with blue arms) |
 | `open_dance` | load a perceived dance and a character, which unlocks the dance tools below |
 | `get_dance_score`, `get_dance_signals`, `get_leg_events`, `get_character_spec`, `get_plan_format` | read the dance and the plush's body |
@@ -97,9 +100,10 @@ dancebuddy/
     prompts.py            the agent's instructions
     tools/                what the agent can call
       workspace.py        find_files, run_shell, run_python
-      perception/         perceive_dance: MediaPipe pose -> beats, accents, move units, signals
+      perception/         detect_pose (MediaPipe pose -> beats, accents, move units, signals), detect_beats
+                          (music.py), describe_segment
       character/          list_characters, import_character (soft rig), Tripo tools, rig and motion spec
-      dance/              open_dance, get_*, submit_plan, check_arm_geometry, look_at_frames, keep_attempt;
+      dance/              new_dance (compose.py), open_dance, get_*, submit_plan, check_arm_geometry, look_at_frames, keep_attempt;
                           the plan, plan -> motion curves, the checks
       render.py           render_video: Blender render and side-by-side video
   blender/                scripts the tools run inside Blender (rigging, posing, rendering, mesh checks)
