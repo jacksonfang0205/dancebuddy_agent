@@ -1,7 +1,11 @@
 """The agent's tools. Each is a deterministic function; the agent decides which to call, with what, and when.
 
   workspace.py    find_files, run_shell (through dancebuddy/sandbox.py), run_python
-  perception/     perceive_dance: MediaPipe pose -> dance score (beats, accents, move units, signals)
+  perception/     detect_pose (MediaPipe pose -> dance score: beats, accents, move units, signals), detect_beats
+                  (music only: tempo, beats, strong beats), describe_segment (a vision model on a stretch of video).
+                  The agent picks which ones a request needs: copying a dancer needs the pose, dancing to a song
+                  needs only the beats, a free dance needs neither.
+  dance/compose   new_dance: a run with no dancer, for the agent to compose with its plan
   character/      list_characters, import_character (soft rig), Tripo text/image to 3D (with TRIPO_API_KEY)
   dance/          open_dance; then get_dance_score, get_dance_signals, get_leg_events, get_character_spec,
                   get_plan_format, submit_plan (plan -> motion -> checks), check_arm_geometry, look_at_frames;
@@ -38,11 +42,21 @@ def build_tools(session) -> ToolRegistry:
             session.box, session.run_dir, session.char = new_box, run, char
         return res
 
+    def describe(a):
+        res = perception.describe_segment(a, session.model)
+        session.cost += float(res.get("cost_usd") or 0.0)
+        session.calls += "cost_usd" in res
+        return res
+
+    from dancebuddy.agent.tools.dance import compose
     tools = [Tool(workspace.SPECS["find_files"], workspace.find_files),
              Tool(workspace.SPECS["run_shell"], workspace.run_shell),
              Tool(workspace.SPECS["run_python"], python_snippet),
              Tool(session.VIEW_SPEC, session.view_image),
-             Tool(perception.SPECS["perceive_dance"], perception.perceive_dance),
+             Tool(perception.SPECS["detect_pose"], perception.detect_pose),
+             Tool(perception.SPECS["detect_beats"], perception.detect_beats),
+             Tool(perception.SPECS["describe_segment"], describe),
+             Tool(compose.NEW_DANCE_SPEC, compose.new_dance),
              Tool(character.SPECS["list_characters"], session.characters.list_characters),
              Tool(character.SPECS["import_character"], session.characters.import_character),
              Tool(dance.SESSION_SPECS["open_dance"], open_dance),
