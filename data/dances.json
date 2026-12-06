@@ -6,6 +6,60 @@
    "video": "synth",
    "source": "built in (dancebuddy/evaluation/synth.py)",
    "notes": "synthetic dancer, 12 s, 22 accents, 6 units; for smoke tests"
+  },
+  {
+   "id": "d1",
+   "video": "../final_project_dancer_vidoes/midpoint set/dance1.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "d2",
+   "video": "../final_project_dancer_vidoes/midpoint set/dance2.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "d3",
+   "video": "../final_project_dancer_vidoes/midpoint set/dance3.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "w1",
+   "video": "../final_project_dancer_vidoes/Weixin Videos2026-11-06_200109_324.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "w2",
+   "video": "../final_project_dancer_vidoes/Weixin Videos2026-11-06_200115_242.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "w3",
+   "video": "../final_project_dancer_vidoes/Weixin Videos2026-11-06_200123_747.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "w4",
+   "video": "../final_project_dancer_vidoes/Weixin Videos2026-11-06_200138_538.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "w5",
+   "video": "../final_project_dancer_vidoes/Weixin Videos2026-11-06_200145_241.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
+  },
+  {
+   "id": "w6",
+   "video": "../final_project_dancer_vidoes/Weixin Videos2026-11-06_200151_878.mp4",
+   "source": "collected by the team (not released)",
+   "notes": ""
   }
  ]
 }

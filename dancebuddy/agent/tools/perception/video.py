@@ -134,11 +134,18 @@ def load_keypoints(npz: str | Path) -> dict:
 
 # ---------------------------------------------------------------- dance score
 
+KP_SMOOTH_S = 0.035
+
+
 def body_speed(kp: dict) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """Per-frame speed of the whole body (m/s) and of each region."""
     fps = kp["fps"]
-    w = kp["world"]
-    img = kp["image"]
+    # a light smoothing first (about one frame): unsmoothed, single-frame keypoint jitter made about a third of
+    # the dips in speed, and so of the accents, which nothing that moves smoothly can (or should) hit
+    from scipy.ndimage import gaussian_filter1d
+    sig = KP_SMOOTH_S * fps
+    w = gaussian_filter1d(kp["world"], sig, axis=0, mode="nearest")
+    img = gaussian_filter1d(kp["image"], sig, axis=0, mode="nearest")
     vel = np.linalg.norm(np.gradient(w, axis=0), axis=2) * fps  # (N,33)
     # world landmarks are hip-centred, so add whole-body vertical motion from the image
     torso_len = np.median(np.abs(img[:, [L_HIP, R_HIP], 1].mean(1) - img[:, [L_SH, R_SH], 1].mean(1))) + 1e-6

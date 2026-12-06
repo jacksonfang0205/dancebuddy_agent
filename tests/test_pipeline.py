@@ -323,6 +323,19 @@ def test_moves_parse_safely_and_take_over_the_arm():
     assert abs(c["body"]["tilt"][60] + 10) < 1e-6 and c["emphasis"][0]["frame"] == 30
 
 
+def test_a_move_turns_the_arm_smoothly():
+    import numpy as np
+    from dancebuddy.agent.tools.dance.moves import curves, parse
+    from dancebuddy.agent.tools.dance.retarget import turn_toward
+    c = curves(parse('arm("L", 1.0, pose="overhead", attack=0.05, release=0.05)'), 90, 30.0)
+    w = c["arm"]["L"]["w"]
+    assert np.abs(np.diff(w)).max() < 0.2                       # too-short blends are lengthened
+    down, up = np.array([0.0, 0.0, -1.0]), np.array([0.0, 0.0, 1.0])
+    path = [turn_toward(down, up, x) for x in np.linspace(0, 1, 11)]
+    steps = [np.degrees(np.arccos(np.clip(a @ b, -1, 1))) for a, b in zip(path[:-1], path[1:])]
+    assert max(steps) < 19 and path[5][1] < -0.9                # even steps, round the front of the body
+
+
 def test_command_line_options():
     import subprocess
     import sys

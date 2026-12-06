@@ -2,6 +2,7 @@
 dancebuddy/blender/measure_motion.py), the dancer's keypoints and dance score, and the system's own record of its calls.
 
   rhythm     accent_recall      share of the dancer's accents the character hits (a stop after fast motion, ±0.1 s)
+             accent_chance      the same with the accents shifted in time: what hits at random would score
              beat_precision     share of the character's hits that land on a beat
              motion_corr        correlation of the character's and the dancer's amount of motion over time
   fidelity   arm_follow         correlation of each hand's position (relative to the shoulders) with the dancer's
@@ -44,7 +45,10 @@ def rhythm(measure: dict, score: dict) -> dict:
     on_beat, _, _ = match(hits, [b for b in score["beats"] if b < n], tol)
     dancer = np.asarray(score.get("motion_energy", []), float)[:n]
     corr = float(np.corrcoef(s[:len(dancer)], smooth(dancer, 1.0))[0, 1]) if len(dancer) > 3 and s.std() > 0 else 0.0
-    return {"accent_recall": round(len(matched) / max(1, len(accents)), 3),
+    # chance level: the same hits against the accents shifted in time (by 0.5 s up to the clip length - 0.5 s)
+    shifts = range(int(0.5 * fps), n - int(0.5 * fps), 3)
+    chance = np.mean([len(match([(a + k) % n for a in accents], hits, tol)[0]) / max(1, len(accents)) for k in shifts])
+    return {"accent_recall": round(len(matched) / max(1, len(accents)), 3), "accent_chance": round(float(chance), 3),
             "beat_precision": round(len(on_beat) / max(1, len(hits)), 3),
             "mean_offset_ms": round(float(np.mean(np.abs(offsets))) / fps * 1000, 1) if len(offsets) else None,
             "motion_corr": round(corr, 3)}
