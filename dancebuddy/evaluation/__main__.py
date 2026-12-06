@@ -2,7 +2,9 @@
 
   python -m dancebuddy.evaluation prepare                         # perception on every dance in data/dances.json
   python -m dancebuddy.evaluation run     --systems pose_copy plain_copy planner agent agent_no_looks agent_no_moves
+  python -m dancebuddy.evaluation frames                          # preview frames of every run, for the pixel metrics
   python -m dancebuddy.evaluation metrics                         # measure every system's motion, write the results table
+  python -m dancebuddy.evaluation summary                         # mean and 95% interval per system over the dances
   python -m dancebuddy.evaluation render  --dance ID --systems plain_copy agent     # optional: a side-by-side video
   python -m dancebuddy.evaluation apply   PLAN.json --dance synth                    # the planner baseline with a hand-written plan
   python -m dancebuddy.evaluation export  --name paper            # copy the runs (no videos, no frames) into results/paper
@@ -64,13 +66,19 @@ def cmd_run(a):
     for d in dances(a.dance):
         rd = run_dir(a.runs, d)
         for s in a.systems:
-            if (rd / s / "curves.json").exists() and not a.force:
-                print(f"{d['id']}/{s}: done")
-                continue
             if s in LLM_SYSTEMS and a.no_llm:
                 continue
-            print(f"{d['id']}/{s} ...")
-            run_system(s, rd, char, attempts=a.attempts, looks=a.looks, model=a.model)
+            # LLM runs differ from run to run: --repeats N keeps each as <system>__r<k>
+            names = [s] if a.repeats == 1 or s not in LLM_SYSTEMS else [f"{s}__r{k}" for k in range(1, a.repeats + 1)]
+            for out in names:
+                if (rd / out / "curves.json").exists() and not a.force:
+                    print(f"{d['id']}/{out}: done")
+                    continue
+                print(f"{d['id']}/{out} ...")
+                try:
+                    run_system(s, rd, char, attempts=a.attempts, looks=a.looks, model=a.model, out_name=out)
+                except Exception as e:  # one failed run should not stop a sweep
+                    print(f"{d['id']}/{out}: failed: {e}")
 
 
 def _blender(script: str, args: list[str]) -> None:
@@ -101,20 +109,22 @@ def cmd_metrics(a):
                     _blender("check_arm_shape.py", ["--blend", str(char) + ".blend", "--curves",
                                                     str(sd / "curves.json"), "--frames", "48", "--out", str(spath)])
                 shape = json.loads(spath.read_text())
-            row = {"dance": d["id"], "system": sd.name, **M.rhythm(measure, score), **M.fidelity(measure, kp),
+            row = {"dance": d["id"], "system": sd.name.split("__r")[0], "run": sd.name, **M.rhythm(measure, score), **M.fidelity(measure, kp),
                    **M.integrity(measure, shape), **M.cost(sd)}
-            if list((sd / "frames").glob("frame_*.png")):
+            fdir = next((sd / f for f in ("frames", "preview") if list((sd / f).glob("frame_*.png"))), None)
+            if fdir:
                 from dancebuddy.evaluation.metrics.pixels import motion_from_dir, pixel_metrics
-                info = sd / "frames" / "render_info.json"
+                info = fdir / "render_info.json"
                 step = json.loads(info.read_text()).get("step", 1) if info.exists() else 1
-                motion = motion_from_dir(sd / "frames")
+                motion = motion_from_dir(fdir)
                 row.update(pixel_metrics(M.np.repeat(motion, step), score))
             rows.append(row)
             print(f"{d['id']}/{sd.name}: " + ", ".join(f"{k}={v}" for k, v in row.items() if k not in ("dance", "system")))
     if not rows:
         raise SystemExit("nothing to measure: run `python -m dancebuddy.evaluation prepare` and `run` first")
-    cols = ["dance", "system", "accent_recall", "beat_precision", "mean_offset_ms", "motion_corr", "arm_follow",
-            "hands_in_frame", "arm_folds", "arm_sinking", "px_accent_recall", "llm_calls", "cost_usd", "passed"]
+    cols = ["dance", "run", "accent_recall", "accent_chance", "beat_precision", "mean_offset_ms", "motion_corr", "arm_follow",
+            "hands_in_frame", "arm_folds", "arm_sinking", "px_accent_recall", "px_beat_precision", "llm_calls",
+            "cost_usd", "passed"]
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     lines += ["| " + " | ".join("" if r.get(c) is None else str(r.get(c)) for c in cols) + " |" for r in rows]
     out = Path(a.out)
@@ -123,6 +133,63 @@ def cmd_metrics(a):
     out.with_suffix(".md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     print(f"\nwrote {out} and {out.with_suffix('.md')}")
+
+
+def cmd_frames(a):
+    """Preview frames (EEVEE, half size) for every system run that has none, for the pixel metrics."""
+    from concurrent.futures import ThreadPoolExecutor
+    from dancebuddy.agent.tools.render import render_system
+    char = char_prefix(a.char)
+    todo = [(run_dir(a.runs, d), sd.name) for d in dances(a.dance) if run_dir(a.runs, d).exists()
+            for sd in sorted(run_dir(a.runs, d).iterdir())
+            if (sd / "curves.json").exists() and (not a.systems or sd.name.split("__r")[0] in a.systems)
+            and (a.force or not list((sd / "preview").glob("frame_*.png")))]
+    print(f"{len(todo)} runs to render")
+
+    def one(job):
+        rd, name = job
+        try:
+            render_system(rd, name, char, "eevee", preview=True)
+        except Exception as e:
+            print(f"{rd.name}/{name}: render failed: {e}")
+    with ThreadPoolExecutor(a.jobs) as ex:
+        list(ex.map(one, todo))
+
+
+def cmd_summary(a):
+    """Mean and 95% interval per system over clips (each clip's repeats averaged first) from results.json."""
+    import numpy as np
+    rows = json.loads(Path(a.results).read_text())
+    keys = ["accent_recall", "accent_chance", "beat_precision", "motion_corr", "arm_follow", "hands_in_frame",
+            "arm_folds", "arm_sinking", "px_accent_recall", "px_beat_precision", "llm_calls", "cost_usd", "passed"]
+    order = [s for s in ("pose_copy", "plain_copy", "planner", "agent", "agent_no_looks", "agent_no_moves",
+                         "agent_numbers") if any(r["system"] == s for r in rows)]
+    out, table = {}, []
+    for s in order:
+        rs = [r for r in rows if r["system"] == s]
+        out[s] = {"clips": len({r["dance"] for r in rs}), "runs": len(rs)}
+        for k in keys:
+            per_clip = {}
+            for r in rs:
+                if r.get(k) is not None:
+                    per_clip.setdefault(r["dance"], []).append(float(r[k]))
+            v = np.array([np.mean(x) for x in per_clip.values()])
+            if len(v):
+                ci = 1.96 * v.std(ddof=1) / np.sqrt(len(v)) if len(v) > 1 else 0.0
+                # run-to-run spread: the std over repeats of the same clip, averaged over clips
+                rep = [np.std(x, ddof=1) for x in per_clip.values() if len(x) > 1]
+                out[s][k] = {"mean": round(float(v.mean()), 3), "ci95": round(float(ci), 3),
+                             "repeat_sd": round(float(np.mean(rep)), 3) if rep else None}
+    cols = ["accent_recall", "accent_chance", "px_accent_recall", "px_beat_precision", "motion_corr", "arm_follow",
+            "hands_in_frame", "arm_folds", "arm_sinking", "passed", "cost_usd"]
+    table = ["| system | runs | " + " | ".join(cols) + " |", "|" + "---|" * (len(cols) + 2)]
+    for s in order:
+        cell = lambda k: (f"{out[s][k]['mean']:.2f} ± {out[s][k]['ci95']:.2f}" if k in out[s] else "")
+        table.append(f"| {s} | {out[s]['runs']} | " + " | ".join(cell(k) for k in cols) + " |")
+    p = Path(a.results)
+    p.with_name(p.stem + "_summary.json").write_text(json.dumps(out, indent=1))
+    p.with_name(p.stem + "_summary.md").write_text("\n".join(table) + "\n")
+    print("\n".join(table))
 
 
 def cmd_render(a):
@@ -199,10 +266,15 @@ def main(argv=None):
     s = sub.add_parser("run"); s.set_defaults(fn=cmd_run); common(s, systems=True)
     s.add_argument("--attempts", type=int, default=4); s.add_argument("--looks", type=int, default=4)
     s.add_argument("--model"); s.add_argument("--no-llm", action="store_true", help="only the systems without an LLM")
+    s.add_argument("--repeats", type=int, default=1, help="runs of each LLM system per dance")
     s = sub.add_parser("metrics"); s.set_defaults(fn=cmd_metrics); common(s)
     s.add_argument("--systems", nargs="*"); s.add_argument("--every", type=int, default=2, help="measure every n-th frame")
     s.add_argument("--arms", action="store_true", help="also check arm folds / sinking (slower)")
     s.add_argument("--out", default=str(RESULTS / "results.json"))
+    s = sub.add_parser("frames"); s.set_defaults(fn=cmd_frames); common(s)
+    s.add_argument("--systems", nargs="*"); s.add_argument("--jobs", type=int, default=3)
+    s = sub.add_parser("summary"); s.set_defaults(fn=cmd_summary)
+    s.add_argument("--results", default=str(RESULTS / "results.json"))
     s = sub.add_parser("render"); s.set_defaults(fn=cmd_render)
     s.add_argument("--runs", type=Path, default=ROOT / "runs"); s.add_argument("--char")
     s.add_argument("--dance", required=True); s.add_argument("--systems", nargs="+", required=True)

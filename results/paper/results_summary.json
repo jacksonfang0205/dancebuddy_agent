@@ -1,0 +1,169 @@
+{
+ "pose_copy": {
+  "clips": 10,
+  "runs": 10,
+  "accent_recall": {
+   "mean": 0.626,
+   "ci95": 0.107,
+   "repeat_sd": null
+  },
+  "accent_chance": {
+   "mean": 0.336,
+   "ci95": 0.037,
+   "repeat_sd": null
+  },
+  "beat_precision": {
+   "mean": 0.631,
+   "ci95": 0.105,
+   "repeat_sd": null
+  },
+  "motion_corr": {
+   "mean": 0.619,
+   "ci95": 0.093,
+   "repeat_sd": null
+  },
+  "arm_follow": {
+   "mean": 0.056,
+   "ci95": 0.051,
+   "repeat_sd": null
+  },
+  "hands_in_frame": {
+   "mean": 1.0,
+   "ci95": 0.0,
+   "repeat_sd": null
+  },
+  "px_accent_recall": {
+   "mean": 0.662,
+   "ci95": 0.141,
+   "repeat_sd": null
+  },
+  "px_beat_precision": {
+   "mean": 0.592,
+   "ci95": 0.119,
+   "repeat_sd": null
+  },
+  "llm_calls": {
+   "mean": 0.0,
+   "ci95": 0.0,
+   "repeat_sd": null
+  },
+  "cost_usd": {
+   "mean": 0.0,
+   "ci95": 0.0,
+   "repeat_sd": null
+  }
+ },
+ "plain_copy": {
+  "clips": 10,
+  "runs": 10,
+  "accent_recall": {
+   "mean": 0.483,
+   "ci95": 0.075,
+   "repeat_sd": null
+  },
+  "accent_chance": {
+   "mean": 0.286,
+   "ci95": 0.06,
+   "repeat_sd": null
+  },
+  "beat_precision": {
+   "mean": 0.682,
+   "ci95": 0.106,
+   "repeat_sd": null
+  },
+  "motion_corr": {
+   "mean": 0.468,
+   "ci95": 0.115,
+   "repeat_sd": null
+  },
+  "arm_follow": {
+   "mean": 0.763,
+   "ci95": 0.041,
+   "repeat_sd": null
+  },
+  "hands_in_frame": {
+   "mean": 0.826,
+   "ci95": 0.051,
+   "repeat_sd": null
+  },
+  "px_accent_recall": {
+   "mean": 0.475,
+   "ci95": 0.079,
+   "repeat_sd": null
+  },
+  "px_beat_precision": {
+   "mean": 0.569,
+   "ci95": 0.073,
+   "repeat_sd": null
+  },
+  "llm_calls": {
+   "mean": 0.0,
+   "ci95": 0.0,
+   "repeat_sd": null
+  },
+  "cost_usd": {
+   "mean": 0.0,
+   "ci95": 0.0,
+   "repeat_sd": null
+  }
+ },
+ "agent": {
+  "clips": 10,
+  "runs": 10,
+  "accent_recall": {
+   "mean": 0.591,
+   "ci95": 0.1,
+   "repeat_sd": null
+  },
+  "accent_chance": {
+   "mean": 0.306,
+   "ci95": 0.073,
+   "repeat_sd": null
+  },
+  "beat_precision": {
+   "mean": 0.7,
+   "ci95": 0.125,
+   "repeat_sd": null
+  },
+  "motion_corr": {
+   "mean": 0.458,
+   "ci95": 0.119,
+   "repeat_sd": null
+  },
+  "arm_follow": {
+   "mean": 0.69,
+   "ci95": 0.059,
+   "repeat_sd": null
+  },
+  "hands_in_frame": {
+   "mean": 0.811,
+   "ci95": 0.028,
+   "repeat_sd": null
+  },
+  "px_accent_recall": {
+   "mean": 0.671,
+   "ci95": 0.114,
+   "repeat_sd": null
+  },
+  "px_beat_precision": {
+   "mean": 0.652,
+   "ci95": 0.066,
+   "repeat_sd": null
+  },
+  "llm_calls": {
+   "mean": 12.5,
+   "ci95": 0.527,
+   "repeat_sd": null
+  },
+  "cost_usd": {
+   "mean": 0.158,
+   "ci95": 0.01,
+   "repeat_sd": null
+  },
+  "passed": {
+   "mean": 0.8,
+   "ci95": 0.261,
+   "repeat_sd": null
+  }
+ }
+}
