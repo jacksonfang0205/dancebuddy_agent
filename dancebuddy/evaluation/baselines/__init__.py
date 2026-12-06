@@ -60,8 +60,8 @@ SYSTEMS = {"pose_copy": pose_copy, "plain_copy": plain_copy, "planner": planner,
            **{name: agent for name in ABLATIONS}}
 
 
-def run_system(name: str, run_dir: Path, char: Path, **kw) -> Path:
-    out = Path(run_dir) / name
+def run_system(name: str, run_dir: Path, char: Path, out_name: str | None = None, **kw) -> Path:
+    out = Path(run_dir) / (out_name or name)
     out.mkdir(parents=True, exist_ok=True)
     SYSTEMS[name](Path(run_dir), Path(char), out, system=name, **kw)
     return out
