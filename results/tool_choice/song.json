@@ -1,0 +1,43 @@
+{
+ "id": "song",
+ "request_kind": "a song, beat only",
+ "request": "Make plush_soft bounce to the beat of demo_inputs/song.mp3. A preview is fine.",
+ "perception_tools": [
+  "detect_beats",
+  "new_dance"
+ ],
+ "pose_tracked": false,
+ "beats_only": true,
+ "composed": true,
+ "plans": 2,
+ "looks": 2,
+ "geometry_checks": 2,
+ "tool_calls": 19,
+ "tools_in_order": [
+  "detect_beats",
+  "list_characters",
+  "new_dance",
+  "open_dance",
+  "get_dance_score",
+  "get_character_spec",
+  "get_plan_format",
+  "submit_plan",
+  "check_arm_geometry",
+  "look_at_frames",
+  "submit_plan",
+  "check_arm_geometry",
+  "look_at_frames",
+  "keep_attempt",
+  "render_video",
+  "view_image",
+  "find_files",
+  "run_shell",
+  "view_image"
+ ],
+ "errors": [],
+ "video": "runs/song_bounce/dance_agent_beat_bounce_preview.mp4",
+ "llm_calls": 14,
+ "cost_usd": 0.114,
+ "minutes": 2.2,
+ "reply": "I made plush_soft bounce to the beat of demo_inputs/song.mp3 and rendered a preview:\n\nruns/song_bounce/dance_agent_beat_bounce_preview.mp4\n\nThe bounce stays beat-locked and grows slightly stronger toward the end. I checked rendered frames to confirm the character appears and moves. The plan passed the bounce, accent, framing, and arm-geometry checks."
+}
