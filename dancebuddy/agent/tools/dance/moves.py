@@ -39,6 +39,8 @@ POSES = {  # name: (raise_, forward, bend, fist) for one arm; "both" mirrors it
 ARM_KEYS = {"pose", "raise_", "forward", "bend", "fist", "hold", "attack", "release"}
 BODY_KEYS = {"tilt", "lean", "turn", "squash", "lift", "hold", "attack", "release"}
 HIT_MOVES = ("squash", "hop", "nod", "tilt_left", "tilt_right", "twist")
+# shortest blend in and out of a move (s): shorter ones snapped the arm across in a few frames
+MIN_ATTACK, MIN_RELEASE = 0.3, 0.35
 
 
 class MoveError(ValueError):
@@ -127,13 +129,15 @@ def arm_directions(side: str, raise_: float, forward: float, bend: float) -> tup
 
 
 def curves(moves: list[dict], n: int, fps: float) -> dict:
-    """Per frame: for each arm a weight and target directions (and a fist value or NaN); body offsets; hits as
+    """Per frame: for each arm a weight, target directions and a fist value (or NaN), plus "layers": each arm move
+    as (weight, u, f) in time order, so the arm can turn toward one target after another; body offsets; hits as
     emphasis entries (plan.py format)."""
-    out = {"arm": {s: {"w": np.zeros(n), "u": np.zeros((n, 3)), "f": np.zeros((n, 3)), "fist": np.full(n, np.nan)}
-                   for s in "LR"},
+    out = {"arm": {s: {"w": np.zeros(n), "u": np.zeros((n, 3)), "f": np.zeros((n, 3)), "fist": np.full(n, np.nan),
+                       "layers": []} for s in "LR"},
            "body": {k: np.zeros(n) for k in ("tilt", "lean", "turn", "squash", "lift")}, "emphasis": []}
-    for mv in moves:
+    for mv in sorted(moves, key=lambda m: m["t"]):
         hold, attack, release = (float(mv.get(k, d)) for k, d in (("hold", 0.2), ("attack", 0.15), ("release", 0.25)))
+        attack, release = max(attack, MIN_ATTACK), max(release, MIN_RELEASE)
         env = _envelope(n, fps, mv["t"], hold, attack, release)
         if mv["fn"] == "arm":
             p = POSES.get(mv.get("pose"), (None, None, None, None))
@@ -144,10 +148,11 @@ def curves(moves: list[dict], n: int, fps: float) -> dict:
             for s in ("L", "R") if mv["side"] == "both" else (mv["side"],):
                 u, f = arm_directions(s, rz, fw, bd)
                 a = out["arm"][s]
+                a["layers"].append((env, u, f))
                 take = env > a["w"]                             # the strongest move wins where moves overlap
                 a["u"][take], a["f"][take], a["w"][take] = u, f, env[take]
                 if fist is not None:
-                    a["fist"][env > 0.5] = 1.0 if fist else 0.0
+                    a["fist"][take] = 1.0 if fist else 0.0
         elif mv["fn"] == "body":
             for k in ("tilt", "lean", "turn", "squash", "lift"):
                 out["body"][k] += float(mv.get(k, 0.0)) * env

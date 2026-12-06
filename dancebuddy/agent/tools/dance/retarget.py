@@ -211,6 +211,21 @@ def _align(target: np.ndarray, current: np.ndarray) -> Rot:
     return Rot.from_rotvec(axis / s * np.arctan2(s, c))
 
 
+def _align_arm(target: np.ndarray, rest: np.ndarray, sign: int) -> Rot:
+    """Turn of an arm from its rest direction onto `target`. The smallest turn flips its axis when the target is
+    nearly opposite the rest direction (a hanging arm raised overhead), which spun the arm round in one frame;
+    for far targets the turn goes by way of the arm held out to the side instead, faded in so it stays smooth."""
+    a, b = _norm(rest), _norm(target)
+    c1 = _align(b, a)
+    k = float(np.clip((np.degrees(np.arccos(np.clip(a @ b, -1, 1))) - 100.0) / 40.0, 0, 1))
+    if k == 0:
+        return c1
+    out = np.array([float(sign), 0.0, 0.0])
+    c2 = _align(b, out) * _align(out, a)
+    twist = float((c2 * c1.inv()).as_rotvec() @ b)  # the two differ only by a turn about the target
+    return Rot.from_rotvec(b * twist * k * k * (3 - 2 * k)) * c1
+
+
 def _local(M: np.ndarray, parent_c: Rot, c: Rot) -> list[float]:
     """Pose rotation of a bone with rest matrix M whose parent chain is rotated by parent_c (armature space),
     so that the bone ends up rotated by c (armature space): L = M^T parent_c^T c M."""
@@ -241,6 +256,20 @@ def match_rest(d: np.ndarray, rest_dir: np.ndarray) -> np.ndarray:
     return Rot.from_rotvec(off * k * k * (3 - 2 * k)).apply(d)
 
 
+def turn_toward(a: np.ndarray, b: np.ndarray, w: float) -> np.ndarray:
+    """Direction a turned the share w of the way to b, along the great circle."""
+    a, b = _norm(a), _norm(b)
+    ang = float(np.arccos(np.clip(a @ b, -1, 1)))
+    if ang < 1e-6 or w <= 0:
+        return a
+    ax = np.cross(a, b)
+    if np.linalg.norm(ax) < 1e-6:  # opposite: go round the front (toward the camera, -Y)
+        ax = np.cross(a, np.array([0.0, -1.0, 0.0]))
+        if np.linalg.norm(ax) < 1e-6:
+            ax = np.array([0.0, 0.0, 1.0])
+    return Rot.from_rotvec(_norm(ax) * ang * min(w, 1.0)).apply(a)
+
+
 def raise_deg(u: np.ndarray) -> float:
     """0 = hanging down, 90 = horizontal, 180 = straight up (direction in character rest axes)."""
     return float(np.degrees(np.arccos(np.clip(-u[2], -1, 1))))
@@ -261,7 +290,7 @@ def socket_rot(M: dict, names: list[str], u: np.ndarray, f: np.ndarray, sign: in
     u_c = keep_clear(_norm(u), sign)
     target = keep_clear(_norm(u_c + _norm(f)), sign)
     rest = _norm(np.array(M[f"{names[-1]}__tail"]) - np.array(M[f"{names[0]}__head"]))
-    return Rot.from_rotvec(_align(target, rest).as_rotvec() * STYLE["root_share"])
+    return Rot.from_rotvec(_align_arm(target, rest, sign).as_rotvec() * STYLE["root_share"])
 
 
 def socket_offset(u: np.ndarray, sign: int, height: float) -> np.ndarray:
@@ -308,7 +337,7 @@ def arm_pose(M: dict, name: str, u: np.ndarray, f: np.ndarray, sign: int,
     target = keep_clear(_norm(u + f), sign)          # shoulder -> hand
     head, tail = np.array(M[f"{name}__head"], float), np.array(M[f"{name}__tail"], float)
     length = float(np.linalg.norm(tail - head))
-    c = _align(target, M[name][:, 1])                # the arm with its rest shape, turned as a whole
+    c = _align_arm(target, M[name][:, 1], sign)      # the arm with its rest shape, turned as a whole
     if scale != 1.0:                                 # the agent's choice: exaggerate or soften the arm move
         c = Rot.from_rotvec(c.as_rotvec() * scale)
     frame = c * Rot.from_matrix(M[name])             # bone axes -> armature
@@ -411,11 +440,13 @@ def beat_phase(n: int, beats: list[int]) -> np.ndarray:
 
 def groove(n: int, fps: float, beats: list[int] | None, busy: np.ndarray) -> dict:
     """Beat-synced wiggle: side sway (one side per beat), twist a quarter beat later, an upper-body counter-bend,
-    and a small squash pulse on each beat; scaled down while the body is busy with the dancer's own moves."""
+    and a small squash pulse on each beat, each coming to rest on the beat; scaled down while the body is busy with the dancer's own moves."""
     if not beats:
         z = np.zeros(n)
         return {"tilt": z, "twist": z, "bend": z, "pulse": z}
     ph = beat_phase(n, beats)
+    k = np.floor(ph)
+    ph = k + (ph - k) ** 2 * (3 - 2 * (ph - k))  # eased: the wiggle moves between beats and settles on each beat
     amp = 1.0 - 0.7 * np.clip(busy / GROOVE["busy_deg"], 0, 1)
     sway = np.sin(np.pi * ph)
     tilt = GROOVE["tilt_deg"] * amp * sway
@@ -548,11 +579,11 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
         # near the seam the arm is sewn onto the body: only its centre must stay out there, the full thickness
         # from a third of the way out
         margin = radius * np.clip((ts - STYLE["clear_from"]) / (0.35 - STYLE["clear_from"]), 0, 1)
+        excess = np.zeros(len(ts))
         if shape is not None:
             # how close the arm sits to the body in the motion spec's own poses (hanging as modelled, out to the
             # side, raised beside the face) is touching, not sinking in: the body shape is rough near the arm
             rest_dir = _norm(np.asarray(M[f"{name}__tail"], float) - np.asarray(M[f"{name}__head"], float))
-            excess = np.zeros(len(ts))
             for d in (rest_dir, np.array([sign, 0.0, 0.0]), _norm(np.array([0.35 * sign, -0.2, 0.95]))):
                 c0 = socket_rot(M, [name], d, d, sign) if socket else Rot.identity()
                 off = socket_offset(d, sign, height) if socket else np.zeros(3)
@@ -562,9 +593,9 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
                 head0 = p0 + off + c0.apply(np.asarray(M[f"{name}__head"], float) - p0)
                 d0, _ = body_depth(arm_centre_line(head0, info0, ts), shape, margin)
                 excess = np.maximum(excess, d0)
-            margin = margin - excess
 
-        def place_arm(u, f, scale, touch=0.0, name=name, socket=socket, sign=sign, shape=shape, margin=margin, ts=ts):
+        def place_arm(u, f, scale, touch=0.0, name=name, socket=socket, sign=sign, shape=shape, thick=margin,
+                      excess=excess, ts=ts):
             """Pose the arm; if any part of it sinks into the body, turn it (upper arm and forearm together,
             around the shoulder) a little at a time away from the body until it is clear (motion spec: arms pass
             in front of the body; a hand on the chest lies on it)."""
@@ -579,7 +610,9 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
                 p0 = np.asarray(M[f"{socket}__head"], float) if socket else np.zeros(3)
                 head = p0 + off + c0.apply(np.asarray(M[f"{name}__head"], float) - p0)
                 pts = arm_centre_line(head, info, ts)
-                depth, out = body_depth(pts, shape, margin * (1 - STYLE["touch_share"] * touch))
+                # a posed arm may touch the body: less of its thickness has to stay out (never more than at rest)
+                margin = thick * (1 - STYLE["touch_share"] * touch) - excess
+                depth, out = body_depth(pts, shape, margin)
                 k = int(np.argmax(depth))
                 if depth[k] <= STYLE["clear_tolerance"] * height:
                     break
@@ -595,6 +628,8 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
                 step = np.clip(depth[k] / max(np.linalg.norm(pts[k] - head), 1e-3) * 1.2,
                                np.radians(1.0), np.radians(STYLE["clear_step_deg"]))
                 turn = Rot.from_rotvec(_norm(axis) * step)
+                if turn.apply(u)[1] > 0.25:  # never out of the body by going behind it
+                    break
                 u, f = turn.apply(u), turn.apply(f)
             return c0, off, q, curve, chord, u, f
 
@@ -605,13 +640,19 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
         raw = [(match_rest(T[i].T @ upper[side_name][i], rest_dir),
                 match_rest(T[i].T @ fore[side_name][max(0, i - lag_f)], rest_dir)) for i in range(n)]
         am = mv["arm"][side_name]  # the agent's own arm moves take over from the copy where they are set
+        layers = list(am["layers"])
         if lay["still"].any():  # copy switched off: the arm goes back to its modelled rest pose
-            take = lay["still"] > am["w"]
-            am = {**am, "w": np.where(take, lay["still"], am["w"]),
-                  "u": np.where(take[:, None], rest_dir, am["u"]), "f": np.where(take[:, None], rest_dir, am["f"])}
-        raw = [(_norm((1 - am["w"][i]) * u + am["w"][i] * am["u"][i]),
-                _norm((1 - am["w"][i]) * f + am["w"][i] * am["f"][i])) if am["w"][i] > 0 else (u, f)
-               for i, (u, f) in enumerate(raw)]
+            layers.insert(0, (lay["still"], rest_dir, rest_dir))
+            am = {**am, "w": np.maximum(am["w"], lay["still"])}
+        if layers:  # turn from the copy toward each move's pose in turn (along the sphere, not through the body)
+            raw = [[u, f] for u, f in raw]
+            for env, tu, tf in layers:
+                # a move's low arm poses are for a slim body: start them from this body's own hanging pose, as
+                # the copy does (a "hanging" arm straight down sits inside a round body and was pushed out behind it)
+                tu, tf = match_rest(tu, rest_dir), match_rest(tf, rest_dir)
+                for i in np.nonzero(env > 0)[0]:
+                    raw[i] = [turn_toward(raw[i][0], tu, env[i]), turn_toward(raw[i][1], tf, env[i])]
+            raw = [(u, f) for u, f in raw]
         if shape is not None:
             fixed = np.array([place_arm(u, f, float(knob["arms"][i]), float(am["w"][i]))[5:]
                               for i, (u, f) in enumerate(raw)])
@@ -633,7 +674,7 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
             ch[f"{name}.scale"].append([1.0, chord, 1.0])
             fist[i] = fist_amount(u, f)
             if not np.isnan(am["fist"][i]):
-                fist[i] = am["fist"][i]
+                fist[i] += am["w"][i] * (am["fist"][i] - fist[i])
         # palm and back are equivalent, so keep the hand roll continuous (mod pi) instead of flipping
         bb = ch[f"{name}.bbone"]
         if bb:
