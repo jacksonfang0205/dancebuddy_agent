@@ -79,6 +79,7 @@ class Toolbox:
                  max_attempts: int = 4, max_looks: int = 4, use_looks: bool = True, use_geometry: bool = True,
                  use_moves: bool = True):
         self.kp, self.score, self.out = kp, score, Path(out)
+        self.mode = score.get("mode", "copy")  # "compose": no dancer (new_dance), the plan makes every motion
         self.source, self.model = source, model
         self.max_attempts, self.max_looks = max_attempts, max_looks
         self.use = {"looks": use_looks, "geometry": use_geometry, "moves": use_moves}
@@ -106,13 +107,31 @@ class Toolbox:
         return json.dumps(self.call_dict(name, args))
 
     # ---- read
+    NO_DANCER = ("this run has no dancer (it was made by new_dance, not detect_pose), so there are no dancer "
+                 "signals or leg events and nothing to copy: compose the dance with plan.layers, moves, emphasis "
+                 "and the groove knob. To copy a dancer, run detect_pose on their video and open that run.")
+
     def t_get_dance_score(self, args):
-        return score_view(self.score)
+        view = score_view(self.score)
+        if self.mode == "compose":
+            fps = float(self.score["fps"])
+            view.update(mode="compose: no dancer, the character stands still until your plan moves it",
+                        bpm=self.score.get("bpm"), music=self.score.get("music"),
+                        beats_s=[round(b / fps, 2) for b in self.score["beats"]])
+            music = self.out.parent / "music.json"
+            if music.exists():
+                m = json.loads(music.read_text())
+                view.update(downbeats_s=m["downbeats_s"], loudness_per_2s=m["loudness_per_2s"])
+        return view
 
     def t_get_dance_signals(self, args):
+        if self.mode == "compose":
+            return {"error": self.NO_DANCER}
         return {"signals": self.score.get("signal_stats"), "units": unit_activity(self.score)}
 
     def t_get_leg_events(self, args):
+        if self.mode == "compose":
+            return {"error": self.NO_DANCER}
         fps = float(self.score["fps"])
         return [{"index": i, "type": e["type"], "side": e["side"], "time_s": round(e["peak"] / fps, 2),
                  "size_torso_lengths": round(e["size"], 2), "default": LEG_DEFAULTS[e["type"]]}
@@ -189,13 +208,14 @@ class Toolbox:
     def t_look_at_frames(self, args):
         if not self.attempts:
             return {"error": "submit a plan first"}
-        if not (self.blend and self.source):
+        if not (self.blend and (self.source or self.mode == "compose")):
             return {"error": "this check is not available in this run"}
         if len(self.looks) >= self.max_looks:
             return {"error": "no looks left; decide from what you have"}
         att, n = self._attempt(args), len(self.kp["image"])
         frames = pick_frames(self.score, n, args.get("frames"), args.get("unit_id"), most=8)
-        res = look_at_frames(Path(att["dir"]) / "curves.json", self.blend, self.score, self.spec, self.source, frames,
+        res = look_at_frames(Path(att["dir"]) / "curves.json", self.blend, self.score, self.spec,
+                             None if self.mode == "compose" else self.source, frames,
                              Path(att["dir"]) / f"look_{len(self.looks) + 1}", self.model)
         self.looks.append({"attempt": att["attempt"], **res})
         print(f"  look {len(self.looks)} at attempt {att['attempt']}, frames {frames}")
@@ -212,8 +232,8 @@ SESSION_SPECS = {
                                           "workdir": {"type": "string", "description": "default agent_work"},
                                           "attempts": {"type": "integer", "description": "plans allowed (default 6)"},
                                           "own_moves": {"type": "boolean", "description": "allow plan.moves (default "
-                                                        "false: they blend in within a few frames and look like "
-                                                        "snapping; only when the user asks for a specific pose)"}},
+                                                        "false when copying a dancer: only when the user asks for a "
+                                                        "specific pose; always on for a new_dance run)"}},
          "required": ["run", "character"]}),
     "keep_attempt": llm.tool_spec(
         "keep_attempt", "Copy an attempt (default: the best by the checks) to runs/NAME/<system> so it can be "
@@ -227,18 +247,25 @@ def open_dance(a: dict, model: str | None = None) -> tuple[Toolbox | None, Path 
     from dancebuddy.agent.tools.workspace import rel, resolve
     run, char = resolve(a["run"]), resolve(a["character"])
     if not (run / "dance_score.json").exists():
-        return None, None, None, {"error": f"{run} has no dance_score.json: run perceive_dance first"}
+        return None, None, None, {"error": f"{run} has no dance_score.json: run detect_pose on a video to copy a "
+                                           "dancer, or new_dance to compose a dance without one"}
     if not Path(str(char) + "_rig.json").exists():
         return None, None, None, {"error": f"no rigged character at {char} (see list_characters)"}
     score = json.loads((run / "dance_score.json").read_text())
     src = (run / "source.txt").read_text().strip() if (run / "source.txt").exists() else score.get("source")
     out = run / (a.get("workdir") or "agent_work")
+    compose = score.get("mode") == "compose"
+    if compose:
+        src = None
     box = Toolbox(load_keypoints(run / "keypoints.npz"), score, character_kb.rig(char), character_kb.spec(char), out,
                   blend=character_kb.blend(char), source=src if src and Path(src).exists() else None, model=model,
-                  max_attempts=int(a.get("attempts") or 6), max_looks=4, use_moves=bool(a.get("own_moves", False)))
+                  max_attempts=int(a.get("attempts") or 6), max_looks=4,
+                  use_moves=bool(a.get("own_moves", compose)))
     return box, run, char, {"run": rel(run), "character": rel(char), "duration_s": score["duration_s"],
                             "units": len(score["units"]), "accents": len(score["accents"]), "attempts_dir": rel(out),
-                            "can_look": bool(box.blend and box.source),
+                            "can_look": bool(box.blend and (box.source or compose)),
+                            "mode": "compose: no dancer, every motion comes from your plan; own moves are on"
+                            if compose else "copy: the dancer's moves are copied, your plan shapes them",
                             "note": "the dance tools are now available: read the dance and the character, then plan"}
 
 

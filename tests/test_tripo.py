@@ -85,7 +85,7 @@ def test_one_agent_offers_tripo_tools_and_dance_tools(monkeypatch):
 
     monkeypatch.setenv("TRIPO_API_KEY", "k")
     names = build_tools(AgentSession()).names()
-    assert "segment_character" in names and "import_character" in names and "perceive_dance" in names
+    assert "segment_character" in names and "import_character" in names and "detect_pose" in names
     assert "submit_plan" not in names
     assert "open_dance first" in json.loads(AgentSession(log=lambda *_: None).call("submit_plan", {}))["error"]
     assert build_tools(AgentSession(dance_only=True)).names() == []

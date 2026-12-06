@@ -104,8 +104,10 @@ def _fit(im: np.ndarray) -> np.ndarray:
     return out
 
 
-def contact_sheet(curves_path: Path, blend: str, score: dict, source: str, frames: list[int], work: Path) -> Path:
-    """Dancer (top) and character (bottom) at the same frames, labelled; renders the character small."""
+def contact_sheet(curves_path: Path, blend: str, score: dict, source: str | None, frames: list[int],
+                  work: Path) -> Path:
+    """Dancer (top) and character (bottom) at the same frames, labelled; renders the character small. Without a
+    source (a composed dance) only the character, labelled."""
     curves = json.loads(Path(curves_path).read_text())
     work.mkdir(parents=True, exist_ok=True)
     sub = work / "look_curves.json"
@@ -119,14 +121,16 @@ def contact_sheet(curves_path: Path, blend: str, score: dict, source: str, frame
     accents = set(score.get("accents", []))
     fps = float(score["fps"])
     top, bottom = [], []
-    for i, (f, d) in enumerate(zip(frames, _dancer_frames(source, frames))):
+    dancer = _dancer_frames(source, frames) if source else [None] * len(frames)
+    for i, (f, d) in enumerate(zip(frames, dancer)):
         c = cv2.imread(str(out_frames / f"frame_{i + 1:04d}.png"))
-        cell_d, cell_c = _fit(d), _fit(c if c is not None else np.zeros((480, 270, 3), np.uint8))
+        cell_c = _fit(c if c is not None else np.zeros((480, 270, 3), np.uint8))
         label = f"#{f} {f / fps:.1f}s" + (" ACCENT" if f in accents else "")
+        cell_d = _fit(d) if d is not None else cell_c
         cv2.putText(cell_d, label, (4, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 220), 1, cv2.LINE_AA)
         top.append(cell_d)
         bottom.append(cell_c)
-    sheet = np.vstack([np.hstack(top), np.hstack(bottom)])
+    sheet = np.vstack([np.hstack(top), np.hstack(bottom)]) if source else np.hstack(bottom)
     path = work / "look.png"
     cv2.imwrite(str(path), sheet)
     return path
@@ -148,11 +152,29 @@ Answer only with JSON: {{"frames": [{{"frame": int, "copy": 0|1|2, "problems": [
 "overall": str}}"""
 
 
-def look_at_frames(curves_path: Path, blend: str, score: dict, spec: dict, source: str, frames: list[int],
+CRITIC_COMPOSE = """You review frames of an animated plush character dancing on its own to music (no dancer to copy),
+each labelled with its frame number and time (ACCENT = a strong beat of the music). The character has no legs (it
+hops, squashes and leans its body), no neck and no elbows (its soft arms bend as one round curve). Its motion spec
+says:
+{rules}
+
+For each frame judge:
+- copy: does it read as a lively, clear dance pose at that moment (a clear shape, a hit on an ACCENT)? 2 = clearly,
+  1 = somewhat, 0 = it just stands there or the pose is unclear
+- problems with the character itself: arms folding or breaking, arms sinking into the body, skin pulled up under a
+  raised arm, parts leaving the picture, an unnatural pose for this character
+- one concrete fix, in terms of the character (e.g. "raise both arms overhead here", "lean more to the left")
+
+Answer only with JSON: {{"frames": [{{"frame": int, "copy": 0|1|2, "problems": [str], "fix": str}}],
+"overall": str}}"""
+
+
+def look_at_frames(curves_path: Path, blend: str, score: dict, spec: dict, source: str | None, frames: list[int],
                    work: Path, model: str | None = None) -> dict:
     sheet = contact_sheet(curves_path, blend, score, source, frames, work)
     rules = "\n".join(f"- {k}: {v}" for k, v in spec.get("body", {}).get("connections", {}).items())
-    msg = [{"role": "user", "content": [{"type": "text", "text": CRITIC.format(rules=rules)}, llm.image_block(sheet)]}]
+    critic = CRITIC if source else CRITIC_COMPOSE
+    msg = [{"role": "user", "content": [{"type": "text", "text": critic.format(rules=rules)}, llm.image_block(sheet)]}]
     resp = llm.call(msg, model=model, max_tokens=3000)
     try:
         notes = llm.extract_json(resp["text"])

@@ -142,7 +142,9 @@ def check_curves(curves: dict, score: dict, rig: dict, spec: dict | None = None,
         if skip_copy:
             ratio = 1.0
         if ratio < THRESHOLDS["completeness"] and not skip_copy:
-            problems.append(f"the character moves {ratio:.2f}x as much as the dancer here (relative to each one's "
+            problems.append(f"the character hardly dances here: {ratio:.2f}x its average motion over the clip"
+                            if score.get("mode") == "compose" else
+                            f"the character moves {ratio:.2f}x as much as the dancer here (relative to each one's "
                             "average): the copy eats this move")
         if outs:
             worst = max(outs, key=lambda f: reach[f])

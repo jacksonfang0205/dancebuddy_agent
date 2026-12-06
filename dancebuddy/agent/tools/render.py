@@ -115,6 +115,26 @@ def compose(run_dir: Path, systems: list[str], preview: bool = False, height: in
     sys.exit("ffmpeg failed")
 
 
+def solo(run_dir: Path, system: str, preview: bool = False) -> Path:
+    """A composed dance (no dancer): the character's frames alone, with the music when the run has some."""
+    run_dir = Path(run_dir)
+    score = json.loads((run_dir / "dance_score.json").read_text())
+    fr = run_dir / system / ("preview" if preview else "frames")
+    info = fr / "render_info.json"
+    r = json.loads(info.read_text())["fps"] if info.exists() else score["fps"]
+    music = score.get("music")
+    inputs = ["-framerate", f"{r:g}", "-start_number", "1", "-i", str(fr / "frame_%04d.png")]
+    if music and Path(music).exists():
+        inputs += ["-i", music]
+    out = run_dir / f"dance_{system}{'_preview' if preview else ''}.mp4"
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", *inputs, "-map", "0:v", "-map", "1:a?", "-vf",
+           "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-c:a", "aac", "-shortest", "-pix_fmt", "yuv420p",
+           str(out)]
+    subprocess.run(cmd, check=True)
+    print(f"wrote {out}")
+    return out
+
+
 RENDER_SPEC = {
     "type": "function", "function": {
         "name": "render_video",
@@ -123,7 +143,8 @@ RENDER_SPEC = {
                        "layout: side_by_side (default) = dancer | character; overlay = the character small, "
                        "standing on the floor beside the dancer inside the dancer's own video (always full size; "
                        "scale = its height / the dancer's, default 0.3; depth, default 1.12 = a step in front of "
-                       "the dancer; side left/right/auto).",
+                       "the dancer; side left/right/auto). A new_dance run has no dancer: the video is the character alone "
+                       "(with the music, if any), runs/NAME/dance_<system>[_preview].mp4.",
         "parameters": {"type": "object", "properties": {
             "system": {"type": "string"}, "preview": {"type": "boolean"},
             "engine": {"type": "string", "enum": ["eevee", "cycles"]},
@@ -144,7 +165,11 @@ def render_video(run_dir: Path | None, char: Path | None, a: dict) -> dict:
         return {"error": f"no kept version {system}: keep_attempt first"}
     preview = a.get("preview", True)
     t0 = time.time()
-    if a.get("layout") == "overlay":  # a half-size cut-out looks blurry once scaled into the video, so full size
+    composed = json.loads((run_dir / "dance_score.json").read_text()).get("mode") == "compose"
+    if composed:  # no dancer video: the character alone, with the music if there is some
+        frames = render_system(run_dir, system, char, a.get("engine", "eevee"), preview=preview)
+        out = solo(run_dir, system, preview)
+    elif a.get("layout") == "overlay":  # a half-size cut-out looks blurry once scaled into the video, so full size
         from dancebuddy.agent.tools.overlay import overlay
         frames = render_system(run_dir, system, char, a.get("engine", "eevee"), transparent=True)
         out = overlay(run_dir, system, scale=a.get("scale", 0.3), depth=a.get("depth", 1.12),
