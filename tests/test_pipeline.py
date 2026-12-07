@@ -387,3 +387,23 @@ def test_metrics_are_the_same_for_every_system():
     score = {"n_frames": n, "fps": fps, "accents": accents, "beats": accents, "motion_energy": energy.tolist()}
     r = M.rhythm(measure, score)
     assert r["accent_recall"] >= 0.8 and r["beat_precision"] >= 0.8 and r["motion_corr"] > 0.9
+
+
+def test_head_moves_are_measured_from_the_dancers_resting_head(synth):
+    import numpy as np
+    from dancebuddy.agent.tools.dance.plan import default_plan
+    from dancebuddy.agent.tools.dance.retarget import retarget
+    from dancebuddy.agent.tools.perception.signals import compute_signals
+
+    kp, score = synth
+    rig = json.loads((ROOT / "assets" / "plush_soft_rig.json").read_text())
+    n = len(kp["world"])
+    signals = {**compute_signals(kp), "head_nod": np.full(n, 25.0), "head_tilt": np.full(n, 15.0)}
+    plan = default_plan(score)
+    for u in plan["units"]:
+        u["head"] = 1.0
+    still = retarget(kp, rig, signals=signals, beats=score["beats"], score=score, plan=plan)["channels"]
+    plain = retarget(kp, rig, signals=signals, beats=score["beats"], score=score)["channels"]
+    # a head held at one angle the whole time is the dancer's resting pose: nothing to show
+    assert np.allclose(still["body_upper.quat"], plain["body_upper.quat"], atol=1e-4)
+    assert np.allclose(still["root.quat"], plain["root.quat"], atol=1e-4)
