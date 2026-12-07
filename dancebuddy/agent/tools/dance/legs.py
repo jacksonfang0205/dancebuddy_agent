@@ -29,13 +29,18 @@ RULES = {
     "kick": 0.25,          # one foot higher than this, the other down = kick
     "step": 0.07,          # one foot higher than this = step
     "down": 0.05,          # a foot lower than this is on the floor
-    "jump_height": (0.4, 0.08, 0.22),   # hop height in body heights = gain x dancer's foot lift, clipped
-    "anticipate_s": 0.15, "anticipate_squash": 0.12,
-    "land_squash": 0.16, "land_s": 0.3,
-    "takeoff_stretch": 0.08,
-    "kick_tilt_deg": 16.0, "kick_hop": 0.03,
-    "step_hop": 0.03, "step_squash": 0.05, "step_tilt_deg": 5.0,
-    "squat_gain": 0.6, "squat_max": 0.15, "squash_max": 0.18,
+    # timing and sizes follow a reference video of a plush dancing (a hop rises ~0.25 s and falls ~0.15 s, ~15% of
+    # its height; it lands ~10% shorter for ~0.1 s and recovers in ~0.3 s; a kick is a tilt of up to ~20 deg away
+    # from the leg, eased in over ~0.3 s and held, with a slide that way; small hops ~4% for ~0.2 s)
+    "jump_height": (0.4, 0.08, 0.18),   # hop height in body heights = gain x dancer's foot lift, clipped
+    "jump_min_s": 0.36,                 # time in the air, at least (a dancer's 5-frame hop is too short to read)
+    "jump_rise_share": 0.6,             # of the time in the air spent rising: slow up, quick down
+    "anticipate_s": 0.12, "anticipate_squash": 0.05,
+    "land_squash": 0.10, "land_hold_s": 0.08, "land_s": 0.3,  # squash on landing, held, then a small rebound
+    "takeoff_stretch": 0.03,
+    "kick_tilt_deg": 18.0, "kick_in_s": 0.25, "kick_out_s": 0.35, "kick_shift": 0.06, "kick_hop": 0.02,
+    "step_hop": 0.04, "step_min_s": 0.2, "step_squash": 0.04, "step_tilt_deg": 5.0,
+    "squat_gain": 0.6, "squat_max": 0.10, "squash_max": 0.12,
     "rise_gain": 0.3, "rise_max": 0.05,
     "travel_per_torso": 0.25, "travel_max": 0.15,
 }
@@ -137,7 +142,7 @@ def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None,
     fps = float(kp["fps"])
     n = len(kp["world"])
     t = np.arange(n)
-    lift, squash, tilt = np.zeros(n), np.zeros(n), np.zeros(n)
+    lift, squash, tilt, lean_shift = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)
     events = detect_events(kp, signals)
     hip_h, across = _hip_height(kp)
     in_air = np.zeros(n, bool)
@@ -154,28 +159,41 @@ def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None,
         k = float(ov.get("size", 1.0))  # the agent's choice: scale this event's translation
         s, e, pk = ev["start"], ev["end"], ev["peak"]
         if ev["type"] == "jump":
-            in_air[s:e + 1] = True
             g, lo, hi = RULES["jump_height"]
             h = float(np.clip(g * ev["size"], lo, hi)) * k
-            # stretch the hop over the whole time off the floor (a little longer reads better)
-            s2, e2 = max(0, s - 1), min(n - 1, e + 1)
-            phase = np.clip((t - s2) / max(1, e2 - s2), 0, 1)
-            arc = np.where((t >= s2) & (t <= e2), np.sin(np.pi * phase), 0)
+            # lands when the dancer lands, in the air at least jump_min_s: rising slowly, falling fast
+            a = max(2, int(RULES["anticipate_s"] * fps))       # a short wind-up before take-off
+            air = max(e - s + 2, RULES["jump_min_s"] * fps)
+            land_f = min(n - 1, max(e + 1, a + air))            # a hop at the very start lands a little late
+            up_f = land_f - air
+            apex = up_f + RULES["jump_rise_share"] * air
+            rise = np.clip((t - up_f) / max(apex - up_f, 1), 0, 1)
+            fall = np.clip((t - apex) / max(land_f - apex, 1), 0, 1)
+            arc = np.where(t < apex, 1 - (1 - rise) ** 2, 1 - fall ** 2) * ((t >= up_f) & (t <= land_f))
             lift = np.maximum(lift, h * arc)
-            a = max(2, int(RULES["anticipate_s"] * fps))
-            squash += k * RULES["anticipate_squash"] * np.where((t >= s2 - a) & (t < s2), (t - (s2 - a)) / a, 0)
-            squash -= k * RULES["takeoff_stretch"] * np.where((t >= s2) & (t <= e2), np.sin(np.pi * phase), 0)
-            land = k * RULES["land_squash"] * np.where(t > e2, np.exp(-(t - e2) / (RULES["land_s"] * fps / 2)), 0)
-            landing = np.maximum(landing, land)
+            in_air |= arc > 0
+            squash += k * RULES["anticipate_squash"] * np.clip(1 - np.abs(t - up_f) / a, 0, 1) * (t <= up_f)
+            squash -= k * RULES["takeoff_stretch"] * np.sin(np.pi * rise) * (t < apex)
+            # landing: squash at once, hold, recover with a small rebound (a little stretch) and settle
+            hold, rec = RULES["land_hold_s"] * fps, RULES["land_s"] * fps
+            dt = t - land_f
+            after = np.clip(dt - hold, 0, None)
+            land = np.where(dt < 0, 0, np.where(dt <= hold, 1.0, np.exp(-after / (rec / 2)) * np.cos(np.pi * after / rec)))
+            landing = np.where(np.abs(k * RULES["land_squash"] * land) > np.abs(landing),
+                               k * RULES["land_squash"] * land, landing)
         elif ev["type"] == "kick":
             away = 1.0 if ev["side"] == "R" else -1.0          # lean away from the kicking leg
-            env = bump(pk, (e - s) / 2.5)
-            size = min(1.0, ev["size"] / 0.5)
+            # eased in before the leg goes out, held while it is out, eased back after
+            a_in, a_out = RULES["kick_in_s"] * fps, RULES["kick_out_s"] * fps
+            x = np.clip(np.minimum((t - (s - a_in)) / a_in, 1 + (e - t) / a_out), 0, 1)
+            env = x * x * (3 - 2 * x)
+            size = min(1.0, ev["size"] / 0.4)
             tilt += k * away * RULES["kick_tilt_deg"] * size * env
-            lift = np.maximum(lift, k * RULES["kick_hop"] * size * env)
+            lean_shift += k * away * RULES["kick_shift"] * size * env
+            lift = np.maximum(lift, k * RULES["kick_hop"] * size * bump(pk, (e - s) / 2.5))
         else:  # step
             onto = 1.0 if ev["side"] == "L" else -1.0           # weight goes onto the stepping side
-            env = bump(pk, max(2, (e - s) / 2.5))
+            env = bump(pk, max(RULES["step_min_s"] * fps / 2.5, (e - s) / 2.5))
             size = min(1.0, ev["size"] / RULES["kick"])
             lift = np.maximum(lift, k * RULES["step_hop"] * size * env)
             squash += k * RULES["step_squash"] * size * bump(e + 2, 2)
@@ -189,4 +207,4 @@ def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None,
     squash += np.where(in_air, 0, np.maximum(g * squat, landing) - g * rise)
     shift = np.clip(across * RULES["travel_per_torso"], -RULES["travel_max"], RULES["travel_max"])
     return {"lift": smooth(lift, 0.8), "squash": np.clip(smooth(squash, 0.8), -0.1, RULES["squash_max"]),
-            "tilt": smooth(tilt, 1.0), "shift": shift, "events": events}
+            "tilt": smooth(tilt, 1.0), "shift": shift, "lean_shift": smooth(lean_shift, 1.0), "events": events}

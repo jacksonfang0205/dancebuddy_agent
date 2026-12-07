@@ -8,7 +8,7 @@ Channel -> pose bone (bones point up, so bone-local Y is the bone axis):
   <bone>.loc                    head offset [x, y, z] in the bone's rest frame (e.g. a shoulder sliding up)
   <bone>.scale                  [x, y, z] in the bone's frame (e.g. a soft body bulging)
   <bone>.stretch                lengthen along the bone, keeping most of its thickness
-  <bone>.squash                 shorter and as much wider (volume kept)
+  <bone>.squash                 shorter and a little wider (a plush squashes mostly in height; - = stretch)
   <bone>.bbone                  B-bone curve [curve in x, in z, out x, out z, roll in, roll out, ease in, ease out]
   <arm>.fist                    shape key fist_<side> of the Body (0 open hand .. 1 fist)
 """
@@ -16,6 +16,7 @@ Channel -> pose bone (bones point up, so bone-local Y is the bone axis):
 import math
 
 AXIS = {"lean": 0, "twist": 1, "sway": 2}
+SQUASH_WIDEN = 0.3  # widening per unit of squash
 BBONE_PROPS = ("bbone_curveinx", "bbone_curveinz", "bbone_curveoutx", "bbone_curveoutz", "bbone_rollin", "bbone_rollout",
                "bbone_easein", "bbone_easeout")
 
@@ -60,8 +61,11 @@ def pose_frame(rig, body, channels: dict, f: int) -> None:
             st = max(0.3, v)
             pb.scale = (st ** -0.2, st, st ** -0.2)
         elif ch == "squash":
+            # a plush squashed by 10% grows only ~3% wider (measured on a reference plush video): keeping the
+            # volume widened it three times as much and read as the body deforming
             s = max(0.3, 1 - v)
-            pb.scale = (1 / math.sqrt(s), s, 1 / math.sqrt(s))
+            w = 1 + SQUASH_WIDEN * v
+            pb.scale = (w, s, w)
         elif ch == "fist" and keys is not None:
             key = f"fist_{bone.split('_')[1]}"
             if key in keys.key_blocks:

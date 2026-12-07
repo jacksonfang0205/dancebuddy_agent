@@ -222,6 +222,10 @@ def test_legs_become_hops_leans_and_squash(synth):
     assert out["lift"][40:50].max() > 0.08                      # a visible hop
     assert out["squash"][51:60].max() > 0.05                    # squash on landing
     assert out["tilt"][100:115].max() > 8                       # lean away from the right leg (toward its left)
+    assert out["tilt"][103:113].min() > 0.8 * out["tilt"].max()  # held while the leg is out, not a brief bump
+    assert out["lean_shift"][100:115].max() > 0.03              # sliding that way
+    up = int(np.argmax(out["lift"][30:50] > 0.01)) + 30
+    assert out["lift"][40:50].argmax() + 40 - up > 49 - out["lift"][40:50].argmax() - 40  # rises slower than it falls
 
 
 def test_default_copy_plan_is_the_plain_copy(synth):

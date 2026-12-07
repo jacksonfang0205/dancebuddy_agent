@@ -33,6 +33,7 @@ BODY = {"turn_max": 180.0,       # it can turn all the way round (motion spec)
 # body itself (a C curve from the base), a hip lift bends it toward the lifted hip, hips swaying under a still torso
 # make an S, and the pressed bag bulges: the lower body gets wider and shorter as it bends
 SOFT = {"bend_share": 0.6,          # part of the side tilt shown as a bend (the rest tilts it on its base)
+        "leg_bend_share": 0.2,      # the same for a lean from the legs, which mostly tips the body on its base
         "hip_bend": 0.8,            # bend (deg) per deg of the dancer's hip tilt
         "sway_bend": 25.0,          # S-curve bend (deg) per torso length of the hips' sideways shift
         "bend_max": 22.0,           # per body bone
@@ -490,7 +491,7 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
     copy = 1.0 - lay["still"]
     for k in ("body", "groove", "head", "travel", "follow"):
         knob[k] = knob[k] * copy
-    legs = {**legs, **{k: np.asarray(legs[k], float) * copy for k in ("lift", "squash", "tilt")}}
+    legs = {**legs, **{k: np.asarray(legs[k], float) * copy for k in ("lift", "squash", "tilt", "lean_shift")}}
     from dancebuddy.agent.tools.dance.moves import curves as move_curves, parse as parse_moves
     mv = move_curves(parse_moves((plan or {}).get("moves", "")), n, fps)  # the agent's own moves
     emph = emphasis_curves({"emphasis": [*(plan or {}).get("emphasis", []), *mv["emphasis"]]}, n, fps, height)
@@ -503,7 +504,7 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
         z = Rot.from_euler("z", -turn[i], degrees=True).apply(Z[i])
         side.append(np.degrees(np.arctan2(z[0], z[2])))       # + = tilt toward the character's left (+X)
         lean.append(np.degrees(np.arctan2(-z[1], z[2])))      # + = forward (toward the camera, -Y)
-    side = smooth(np.array(side), 1.0) * knob["body"] + legs["tilt"] + emph["tilt"] + mv["body"]["tilt"]
+    side = smooth(np.array(side), 1.0) * knob["body"] + emph["tilt"] + mv["body"]["tilt"]
     lean = soft_limit(smooth(np.array(lean), 1.0) * knob["body"] + mv["body"]["lean"], BODY["lean_max"])
     if BODY["turn_max"] >= 180.0:  # can spin all the way round: scale only small turns
         turn = turn + (knob["body"] - 1.0) * soft_limit(turn, 60.0) + emph["twist"] + mv["body"]["turn"]
@@ -520,7 +521,8 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
     delay = int(round(STYLE["follow_delay_s"] * fps))
     diff = arm_up["L"] - arm_up["R"]
     follow = np.r_[np.full(delay, diff[0]), diff[:n - delay]] if delay < n else np.zeros(n)
-    side = soft_limit(side + STYLE["follow_tilt_deg"] * smooth(follow, 3.0) * knob["follow"], BODY["side_max"])
+    side = side + STYLE["follow_tilt_deg"] * smooth(follow, 3.0) * knob["follow"]
+    side = soft_limit(side + legs["tilt"], BODY["side_max"]) - legs["tilt"]  # the legs' lean is added after the split
     busy = np.maximum.reduce([np.abs(side), np.abs(lean), np.abs(turn) / 2])
     gv = groove(n, fps, beats, busy)
     gv = {k: v * knob["groove"] for k, v in gv.items()}
@@ -530,6 +532,9 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
     # hips' sway (S), and let the bent lower body bulge
     bend_c = side * SOFT["bend_share"]
     side = side - bend_c                                       # the rigid part, on the base
+    # a lean from the legs (a kick) tips the whole body over on its base, the top a little further
+    bend_c = bend_c + SOFT["leg_bend_share"] * legs["tilt"]
+    side = side + (1 - SOFT["leg_bend_share"]) * legs["tilt"]
     side = side + lay["tilt"]                                  # a requested sway rocks the whole body
     # the dancer's head moves (the character has no neck), when the plan asks for them, measured from her own resting
     # head angle (the clip's median), so a head carried a little forward all the time is not a body bent forward
@@ -562,7 +567,7 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
         # tilting on the base would push one side of the bottom into the floor: rise like a roly-poly toy
         tilt_up = body[i].apply([0.0, 0.0, 1.0])
         roll = float(rig.get("base_radius_m", 0.0)) * np.sqrt(max(0.0, 1 - tilt_up[2] ** 2))
-        ch["root.loc"].append([round(float(legs["shift"][i] * knob["travel"][i] * height), 4),
+        ch["root.loc"].append([round(float((legs["shift"][i] * knob["travel"][i] + legs["lean_shift"][i]) * height), 4),
                                round(float((legs["lift"][i] + emph["lift"][i] + mv["body"]["lift"][i] + lay["lift"][i])
                                            * height + roll), 4),
                                0.0])
