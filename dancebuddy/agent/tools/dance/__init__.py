@@ -58,7 +58,8 @@ SPECS = {
         FRAMES_ARGS),
 }
 
-LEG_DEFAULTS = {  # the standard translation of each event type, when the plan lists it"jump": "squash to wind up, stretch and hop, squash on landing",
+# the standard translation of each event type, when the plan lists it
+LEG_DEFAULTS = {"jump": "squash to wind up, stretch and hop, squash on landing",
                 "kick": "a big lean away from the kicking leg with a small hop",
                 "step": "a small bob with a lean onto the stepping side"}
 
