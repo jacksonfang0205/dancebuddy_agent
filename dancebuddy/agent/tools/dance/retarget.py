@@ -5,10 +5,13 @@ What the body can do is copied frame by frame; what it cannot is translated (ass
              upper-arm direction to her forearm direction, keeping its width; kept in front of the hair and body
   * body   : the dancer's torso turn / side tilt / forward lean drive the whole body around its base, at full size
              and smoothly compressed near the character's limits (never cut flat, so peaks keep their timing)
-  * legs   : no legs -> every jump, kick, step, squat and move across is translated (legs.py) into hops,
+  * legs   : no legs -> jumps, kicks, steps, squats and moves across can be translated (legs.py) into hops,
              squash and stretch, leans and slides of the body
   * hair   : not animated: it moves with the head
   * groove : a beat-synced wiggle of the soft body (sway, twist, upper-body counter-bend, a squash pulse)
+
+With no plan this is the plain copy: arms and body only. The leg translation, groove, squats, slide across and the
+body following the arms are used only as far as the plan asks (plan.py; rule_plan() turns all of them on).
 
 Output is a curves.json with quaternion channels (`<bone>.quat`, [w, x, y, z] in the bone's rest frame) plus
 `root.loc` (slide across, hop) and `root.squash`, rendered by dancebuddy/blender/render_curves.py.
@@ -477,12 +480,12 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
         from dancebuddy.agent.tools.perception.signals import compute_signals
         signals = compute_signals(kp)
     from dancebuddy.agent.tools.dance.legs import translate as translate_legs
-    legs = translate_legs(kp, signals, leg_overrides(plan))
     height = float(rig.get("height_m", 1.4))
     knob = knob_curves(plan, score, n, fps)
+    legs = translate_legs(kp, signals, leg_overrides(plan), squat_gain=knob["squat"])
     lay = layer_curves(plan, n, fps, beats)  # motions that are not in the dance (spin, bounce, still, ...)
     copy = 1.0 - lay["still"]
-    for k in ("body", "groove", "head", "travel"):
+    for k in ("body", "groove", "head", "travel", "follow"):
         knob[k] = knob[k] * copy
     legs = {**legs, **{k: np.asarray(legs[k], float) * copy for k in ("lift", "squash", "tilt")}}
     from dancebuddy.agent.tools.dance.moves import curves as move_curves, parse as parse_moves
@@ -514,7 +517,7 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
     delay = int(round(STYLE["follow_delay_s"] * fps))
     diff = arm_up["L"] - arm_up["R"]
     follow = np.r_[np.full(delay, diff[0]), diff[:n - delay]] if delay < n else np.zeros(n)
-    side = soft_limit(side + STYLE["follow_tilt_deg"] * smooth(follow, 3.0) * copy, BODY["side_max"])
+    side = soft_limit(side + STYLE["follow_tilt_deg"] * smooth(follow, 3.0) * knob["follow"], BODY["side_max"])
     busy = np.maximum.reduce([np.abs(side), np.abs(lean), np.abs(turn) / 2])
     gv = groove(n, fps, beats, busy)
     gv = {k: v * knob["groove"] for k, v in gv.items()}

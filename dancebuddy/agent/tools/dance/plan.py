@@ -1,13 +1,19 @@
 """The agent's plan for copying a dancer onto a character: the decisions, not the keyframes.
 
-The copy itself (retarget.py, legs.py) is deterministic. The plan sets, per move unit, how strongly each layer
-is used, how each leg event is translated, and which accents get an extra emphasis move. The default plan
-(every knob at its default) reproduces the plain copy exactly.
+The copy itself (retarget.py, legs.py) is deterministic. The plain copy (no plan, or every knob at its default)
+moves only what the character has: its arms follow the dancer's arms and its body the dancer's torso. Everything
+the character cannot copy is the plan's decision: whether and how each leg event is translated, the squats, the
+slide across the floor, the groove on the beat, the body following the arms, the head moved onto the upper body.
+The plan sets these per move unit, and which accents get an extra emphasis move.
 
   units[]     body (x dancer's torso turn/tilt/lean), arms (x how far the arms move from their rest pose),
               groove (x beat wiggle), head (x the dancer's head nods and tilts moved onto the upper body),
-              travel (x the slide across the floor)
-  legs[]      per leg event (index from get_leg_events): skip it, or scale its translation
+              travel (x the slide across the floor), squat (x the dancer's squats and rises as squash and
+              stretch), follow (x the body leaning after the higher arm)
+  legs[]      leg events to translate (index from get_leg_events), each at a size; events not listed are not shown
+
+rule_plan() is the hand-written pipeline as a fixed plan: every leg event translated, groove, squats, travel and
+follow at full size in every unit. It is a baseline, not a starting point for the agent.
   emphasis[]  an extra move on an accent frame: squash, hop, nod, tilt_left, tilt_right, twist
   moves       the agent's own moves, as lines of code (moves.py): a pose for an arm or the body at a time
   layers[]    motions that are not in the dance, over a time window: spin, bounce, sway, still, freeze
@@ -23,10 +29,13 @@ from dancebuddy.agent.tools.perception.beats import smooth
 KNOBS = {  # name: (default, min, max, meaning)
     "body": (1.0, 0.0, 1.6, "x the dancer's torso turn / side tilt / lean (still softly limited by the character)"),
     "arms": (1.0, 0.5, 1.4, "x how far the arms move away from their rest pose (>1 exaggerates)"),
-    "groove": (1.0, 0.0, 2.0, "x the beat-synced wiggle of the soft body"),
+    "groove": (0.0, 0.0, 2.0, "x the beat-synced wiggle of the soft body (0 = none)"),
     "head": (0.0, 0.0, 1.5, "x the dancer's head nods and tilts, moved onto the upper body (the character has no neck)"),
-    "travel": (1.0, 0.0, 1.5, "x how far the character slides across when the dancer moves across the floor"),
+    "travel": (0.0, 0.0, 1.5, "x how far the character slides across when the dancer moves across the floor"),
+    "squat": (0.0, 0.0, 1.6, "x the dancer's squats and rises (hip height), shown as squash and stretch of the body"),
+    "follow": (0.0, 0.0, 1.5, "x the body leaning toward the higher arm a moment later (arms lead, body follows)"),
 }
+RULE_KNOBS = {"body": 1.0, "arms": 1.0, "groove": 1.0, "head": 0.0, "travel": 1.0, "squat": 1.0, "follow": 1.0}
 EMPHASIS_MOVES = {  # move: (what it does, full size)
     "squash": ("the body squashes on the accent", 0.15),
     "hop": ("a small hop landing on the accent (body heights)", 0.12),
@@ -68,8 +77,9 @@ PLAN_SCHEMA = {
             "type": "object",
             "properties": {
                 "index": {"type": "integer", "description": "leg event index from get_leg_events"},
-                "skip": {"type": "boolean"},
-                "size": {"type": "number", "minimum": 0.3, "maximum": 1.6, "description": "x the default translation"},
+                "skip": {"type": "boolean", "description": "not shown (same as leaving the event out)"},
+                "size": {"type": "number", "minimum": 0.3, "maximum": 1.6,
+                         "description": "x the event's standard translation (default 1)"},
             },
             "required": ["index"]}},
         "emphasis": {"type": "array", "items": {
@@ -93,6 +103,12 @@ PLAN_SCHEMA = {
 def default_plan(score: dict) -> dict:
     return {"units": [{"unit_id": u["id"], "intent": "plain copy", **{k: v[0] for k, v in KNOBS.items()}}
                       for u in score["units"]], "legs": [], "emphasis": []}
+
+
+def rule_plan(score: dict, n_events: int) -> dict:
+    """The hand-written pipeline as a fixed plan: the same rules in every unit, every leg event translated."""
+    return {"units": [{"unit_id": u["id"], "intent": "rules", **RULE_KNOBS} for u in score["units"]],
+            "legs": [{"index": i} for i in range(n_events)], "emphasis": []}
 
 
 def knob_curves(plan: dict | None, score: dict | None, n: int, fps: float) -> dict[str, np.ndarray]:

@@ -1,7 +1,7 @@
 """DanceBuddy evaluation: the agent against baselines and its own ablations, on the same dances and character.
 
   python -m dancebuddy.evaluation prepare                         # perception on every dance in data/dances.json
-  python -m dancebuddy.evaluation run     --systems pose_copy plain_copy planner agent agent_no_looks agent_no_moves
+  python -m dancebuddy.evaluation run     --systems pose_copy plain_copy rule_copy planner agent agent_no_looks agent_no_moves
   python -m dancebuddy.evaluation frames                          # preview frames of every run, for the pixel metrics
   python -m dancebuddy.evaluation metrics                         # measure every system's motion, write the results table
   python -m dancebuddy.evaluation summary                         # mean and 95% interval per system over the dances
@@ -162,7 +162,7 @@ def cmd_summary(a):
     rows = json.loads(Path(a.results).read_text())
     keys = ["accent_recall", "accent_chance", "beat_precision", "motion_corr", "arm_follow", "hands_in_frame",
             "arm_folds", "arm_sinking", "px_accent_recall", "px_beat_precision", "llm_calls", "cost_usd", "passed"]
-    order = [s for s in ("pose_copy", "plain_copy", "planner", "agent", "agent_no_looks", "agent_no_moves",
+    order = [s for s in ("pose_copy", "plain_copy", "rule_copy", "planner", "agent", "agent_no_looks", "agent_no_moves",
                          "agent_numbers") if any(r["system"] == s for r in rows)]
     out, table = {}, []
     for s in order:

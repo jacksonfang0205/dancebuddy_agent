@@ -2,7 +2,10 @@
 <run>/<system>/curves.json (and, for the LLM systems, summary.json with its calls and cost).
 
   pose_copy        no LLM: the dancer's torso angles copied straight onto the character's bones
-  plain_copy       no LLM: the DanceBuddy copy (perception, leg translation, retarget) with no plan
+  plain_copy       no LLM: the dancer's arms and torso retargeted onto the character (retarget.py, no plan);
+                   what the character cannot copy (legs, head) is left out
+  rule_copy        no LLM: the plain copy with the hand-written rules on everywhere (plan.rule_plan): every leg
+                   event translated, groove on the beat, squats, travel, the body following the arms
   planner          LLM, no copying: plans primitive moves per unit from a description of the body (the first
                    prototype's agent), compiled to curves, checked and revised
   agent            the DanceBuddy agent (agent/session.py) with every dance tool, on the prepared dance
@@ -40,6 +43,16 @@ def plain_copy(run_dir: Path, char: Path, out: Path, **_) -> None:
     (out / "curves.json").write_text(json.dumps(retarget(kp, character.rig(char), beats=score["beats"])))
 
 
+def rule_copy(run_dir: Path, char: Path, out: Path, **_) -> None:
+    from dancebuddy.agent.tools.dance.plan import rule_plan
+    from dancebuddy.agent.tools.dance.retarget import retarget
+    kp, score = _load(run_dir)
+    rig = character.rig(char)
+    n_events = len(retarget(kp, rig, beats=score["beats"])["leg_events"])
+    curves = retarget(kp, rig, beats=score["beats"], score=score, plan=rule_plan(score, n_events))
+    (out / "curves.json").write_text(json.dumps(curves))
+
+
 def planner(run_dir: Path, char: Path, out: Path, attempts: int = 4, model: str | None = None, **_) -> None:
     from dancebuddy.evaluation.baselines.planner.agent import run_agent
     _kp, score = _load(run_dir)
@@ -56,7 +69,7 @@ def agent(run_dir: Path, char: Path, out: Path, attempts: int = 4, looks: int = 
                **ABLATIONS[system])
 
 
-SYSTEMS = {"pose_copy": pose_copy, "plain_copy": plain_copy, "planner": planner,
+SYSTEMS = {"pose_copy": pose_copy, "plain_copy": plain_copy, "rule_copy": rule_copy, "planner": planner,
            **{name: agent for name in ABLATIONS}}
 
 

@@ -1,4 +1,4 @@
-"""Leg translation: the character has no legs, so every leg movement of the dancer becomes a visible movement of
+"""Leg translation: the character has no legs, so a leg movement of the dancer can become a visible movement of
 the parts it does have, before anything else sees the motion (a renderer, or a video model that would otherwise
 invent legs to show the footwork).
 
@@ -129,8 +129,11 @@ def _hip_height(kp: dict) -> tuple[np.ndarray, np.ndarray]:
     return smooth(height, 1.0), smooth(across, 3.0)
 
 
-def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None) -> dict:
-    """Per-frame lift / squash / tilt / shift for a legless body, plus the events found."""
+def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None,
+              squat_gain: np.ndarray | float = 1.0) -> dict:
+    """Per-frame lift / squash / tilt / shift for a legless body, plus the events found. Only the events in
+    `overrides` are translated (the plan's choice), each scaled by its size; squat_gain scales the squats and rises
+    (per frame). The slide across (`shift`) is returned at full size: the travel knob scales it."""
     fps = float(kp["fps"])
     n = len(kp["world"])
     t = np.arange(n)
@@ -145,8 +148,8 @@ def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None)
 
     overrides = overrides or {}
     for idx, ev in enumerate(events):
-        ov = overrides.get(idx, {})
-        if ov.get("skip"):
+        ov = overrides.get(idx)
+        if ov is None or ov.get("skip"):
             continue
         k = float(ov.get("size", 1.0))  # the agent's choice: scale this event's translation
         s, e, pk = ev["start"], ev["end"], ev["peak"]
@@ -182,7 +185,8 @@ def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None)
     squat = np.clip(-hip_h * RULES["squat_gain"], 0, RULES["squat_max"])
     rise = np.clip(hip_h * RULES["rise_gain"], 0, RULES["rise_max"])
     # a landing and the squat that follows it are one squash, not two
-    squash += np.where(in_air, 0, np.maximum(squat, landing) - rise)
+    g = np.broadcast_to(np.asarray(squat_gain, float), (n,))
+    squash += np.where(in_air, 0, np.maximum(g * squat, landing) - g * rise)
     shift = np.clip(across * RULES["travel_per_torso"], -RULES["travel_max"], RULES["travel_max"])
     return {"lift": smooth(lift, 0.8), "squash": np.clip(smooth(squash, 0.8), -0.1, RULES["squash_max"]),
             "tilt": smooth(tilt, 1.0), "shift": shift, "events": events}

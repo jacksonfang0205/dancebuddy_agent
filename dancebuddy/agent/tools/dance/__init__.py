@@ -36,8 +36,8 @@ SPECS = {
         "bounce/sway, foot lift): meaning, typical range, and which move most in each unit.",
         {"type": "object", "properties": {}}),
     "get_leg_events": llm.tool_spec(
-        "get_leg_events", "The leg moves found (jump, kick, step) with their index, time, side and size, and how each "
-        "is translated by default.", {"type": "object", "properties": {}}),
+        "get_leg_events", "The leg moves found (jump, kick, step) with their index, time, side and size, and the "
+        "standard translation of each. None is shown unless your plan lists it in plan.legs.", {"type": "object", "properties": {}}),
     "get_character_spec": llm.tool_spec(
         "get_character_spec", "How this character moves: its parts and how they connect, its pose vocabulary, its "
         "range, and how human parts translate.", {"type": "object", "properties": {}}),
@@ -58,7 +58,7 @@ SPECS = {
         FRAMES_ARGS),
 }
 
-LEG_DEFAULTS = {"jump": "squash to wind up, stretch and hop, squash on landing",
+LEG_DEFAULTS = {  # the standard translation of each event type, when the plan lists it"jump": "squash to wind up, stretch and hop, squash on landing",
                 "kick": "a big lean away from the kicking leg with a small hop",
                 "step": "a small bob with a lean onto the stepping side"}
 
@@ -138,7 +138,7 @@ class Toolbox:
             return {"error": self.NO_DANCER}
         fps = float(self.score["fps"])
         return [{"index": i, "type": e["type"], "side": e["side"], "time_s": round(e["peak"] / fps, 2),
-                 "size_torso_lengths": round(e["size"], 2), "default": LEG_DEFAULTS[e["type"]]}
+                 "size_torso_lengths": round(e["size"], 2), "translation": LEG_DEFAULTS[e["type"]]}
                 for i, e in enumerate(self.events)]
 
     def t_get_character_spec(self, args):
@@ -146,7 +146,11 @@ class Toolbox:
 
     def t_get_plan_format(self, args):
         fmt = {"unit_knobs": {k: {"default": v[0], "range": [v[1], v[2]], "meaning": v[3]} for k, v in KNOBS.items()},
-               "legs": "per leg event index: skip (bool) and size (x default translation, 0.3-1.6)",
+               "legs": "the leg events to show: index and size (x the standard translation, 0.3-1.6, default 1); "
+                       "events not listed are not shown",
+               "plain_copy": "every knob at its default: the arms follow the dancer's arms and the body the "
+                             "dancer's torso, nothing else. Legs, squats, travel, groove, follow and head are "
+                             "off until your plan turns them on where they help",
                "emphasis_moves": {k: v[0] for k, v in EMPHASIS_MOVES.items()},
                "emphasis_size": "0.1-1.0 of the move's full size", "default_plan": default_plan(self.score),
                "layers": {"how": "plan.layers: motions that are not in the dance, each over [start_s, end_s] "

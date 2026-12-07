@@ -213,7 +213,10 @@ def test_legs_become_hops_leans_and_squash(synth):
     sig["floor_lift_L"][40:50] = sig["floor_lift_R"][40:50] = 0.5   # a jump
     sig["floor_lift_R"][100:115] = np.r_[np.linspace(0.05, 0.5, 8), np.linspace(0.5, 0.05, 7)]  # a right kick
     sig["floor_lift_L"][200:204] = 0.12                              # a left step
-    out = translate(kp, {**compute_signals(kp), **sig})
+    signals = {**compute_signals(kp), **sig}
+    none = translate(kp, signals)                               # the plain copy: no event is shown
+    assert not none["lift"].any() and not none["tilt"].any()
+    out = translate(kp, signals, {i: {} for i in range(len(none["events"]))})  # every event, standard size
     kinds = [(e["type"], e["side"]) for e in out["events"]]
     assert ("jump", None) in kinds and ("kick", "R") in kinds and ("step", "L") in kinds
     assert out["lift"][40:50].max() > 0.08                      # a visible hop
@@ -231,6 +234,21 @@ def test_default_copy_plan_is_the_plain_copy(synth):
     a = retarget(kp, rig, beats=score["beats"], score=score)["channels"]
     b = retarget(kp, rig, beats=score["beats"], score=score, plan=default_plan(score))["channels"]
     assert all(np.allclose(a[k], b[k]) for k in a)
+
+
+def test_plain_copy_moves_only_arms_and_torso_and_rules_add_the_rest(synth):
+    import numpy as np
+    from dancebuddy.agent.tools.dance.plan import rule_plan
+    from dancebuddy.agent.tools.dance.retarget import retarget
+
+    kp, score = synth
+    rig = json.loads((ROOT / "assets" / "plush_soft_rig.json").read_text())
+    plain = retarget(kp, rig, beats=score["beats"], score=score)
+    assert not np.any(plain["channels"]["root.squash"])          # no groove pulse, squats or leg squash
+    assert not np.any(np.asarray(plain["channels"]["root.loc"])[:, 0])  # no slide across
+    rules = retarget(kp, rig, beats=score["beats"], score=score,
+                     plan=rule_plan(score, len(plain["leg_events"])))
+    assert np.abs(np.asarray(rules["channels"]["root.squash"])).max() > 0.01
 
 
 def test_agent_revises_and_keeps_the_best(synth, tmp_path, monkeypatch):

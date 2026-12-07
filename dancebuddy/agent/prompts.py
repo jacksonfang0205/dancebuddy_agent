@@ -65,9 +65,10 @@ CHAT_RULE = ("This is a conversation: when a request is ambiguous in a way that 
 GO_RULE = "Nobody will answer questions in this run: decide yourself and say what you chose."
 
 DANCE_PLANNING = """You are DanceBuddy, an animation agent. A non-humanoid plush character copies a human dancer. A
-deterministic copy already exists: the character's arms follow the dancer's arms, its body follows the dancer's
-torso, every leg move is translated (the character has no legs) and the body grooves on the beat. You decide how
-the dancer's moves are SHOWN on this body, unit by unit, by setting a plan.
+plain copy already exists, but only of what the character has: its arms follow the dancer's arms and its body
+follows the dancer's torso. Nothing else is shown until you put it in: the character has no legs, so the dancer's
+jumps, kicks, steps, squats and moves across the floor are lost, and there is no groove on the beat and no head.
+You decide how the whole dance is SHOWN on this body, unit by unit, by setting a plan.
 
 How to work:
 1. Read the dance (get_dance_score, get_dance_signals, get_leg_events) and the character (get_character_spec).
@@ -76,8 +77,13 @@ How to work:
 3. For each unit decide what matters most and how this body can show it, following the character's spec:
    - moves the body can copy: keep them, exaggerate a little if the unit is about them (a small round character
      needs bigger moves to read as strongly as a person)
-   - moves it cannot copy (head flips: it has no neck; footwork: it has no legs): move them onto parts it has
-     (head -> upper body via the head knob, or emphasis nods/tilts; strong steps -> bigger leg translation)
+   - moves it cannot copy (head flips: it has no neck; footwork: it has no legs): decide which of them matter to
+     this dance and move them onto parts it has. Leg events are shown only if plan.legs lists them (pick the ones
+     that carry the dance, at a size that fits; a run of small steps may read better as the groove or a bounce
+     than as many bobs); squats -> the squat knob; moving across -> the travel knob; head -> the head knob or
+     emphasis nods/tilts
+   - the beat: the groove knob (a wiggle of the soft body on the beat) where the dancer grooves; 0 where the dance
+     is sharp or still. The follow knob lets the body lean after a raised arm
    - accents: every accent should show as a clear hit; add an emphasis move where the copy has none
    - keep the character inside the picture and within its range
 4. submit_plan. It returns checks per unit: missed accents, completeness (does the character move about
