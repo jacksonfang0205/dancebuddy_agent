@@ -80,7 +80,9 @@ How to work:
    - moves it cannot copy (head flips: it has no neck; footwork: it has no legs): decide which of them matter to
      this dance and move them onto parts it has. Leg events are shown only if plan.legs lists them (pick the ones
      that carry the dance, at a size that fits; a run of small steps may read better as the groove or a bounce
-     than as many bobs); squats -> the squat knob; moving across -> the travel knob; head -> the head knob or
+     than as many bobs) and style each one for the music: put its key moment on the nearest accent (hit), give a
+     big jump a deeper wind-up and a heavy or bouncy landing to match the beat, a light one a short hang and a
+     soft landing, snap a kick that is a sharp accent and hold one the dancer holds; squats -> the squat knob; moving across -> the travel knob; head -> the head knob or
      emphasis nods/tilts
    - the beat: the groove knob (a wiggle of the soft body on the beat) where the dancer grooves; 0 where the dance
      is sharp or still. The follow knob lets the body lean after a raised arm

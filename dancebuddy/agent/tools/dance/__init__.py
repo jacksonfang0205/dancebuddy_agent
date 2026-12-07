@@ -139,7 +139,9 @@ class Toolbox:
             return {"error": self.NO_DANCER}
         fps = float(self.score["fps"])
         return [{"index": i, "type": e["type"], "side": e["side"], "time_s": round(e["peak"] / fps, 2),
-                 "size_torso_lengths": round(e["size"], 2), "translation": LEG_DEFAULTS[e["type"]]}
+                 "size_torso_lengths": round(e["size"], 2), "translation": LEG_DEFAULTS[e["type"]],
+                 "key_frame": e["end"] + 1 if e["type"] == "jump" else e["peak"],
+                 "nearest_accent": min(self.score["accents"], key=lambda a: abs(a - (e["end"] + 1 if e["type"] == "jump" else e["peak"])), default=None)}
                 for i, e in enumerate(self.events)]
 
     def t_get_character_spec(self, args):
@@ -148,7 +150,10 @@ class Toolbox:
     def t_get_plan_format(self, args):
         fmt = {"unit_knobs": {k: {"default": v[0], "range": [v[1], v[2]], "meaning": v[3]} for k, v in KNOBS.items()},
                "legs": "the leg events to show: index and size (x the standard translation, 0.3-1.6, default 1); "
-                       "events not listed are not shown",
+                       "events not listed are not shown. Each can be styled for the music and the character: hit "
+                       "(an accent frame to land the jump / reach the kick's full lean / bob on, at most 0.25 s "
+                       "away), windup 0-2 (jump: the crouch before take-off), hang 0.6-1.6 (jump: time in the air), "
+                       "landing soft|heavy|bounce, kick held|snap. Left out = the standard translation",
                "plain_copy": "every knob at its default: the arms follow the dancer's arms and the body the "
                              "dancer's torso, nothing else. Legs, squats, travel, groove, follow and head are "
                              "off until your plan turns them on where they help",

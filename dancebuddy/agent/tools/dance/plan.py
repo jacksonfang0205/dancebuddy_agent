@@ -10,7 +10,8 @@ The plan sets these per move unit, and which accents get an extra emphasis move.
               groove (x beat wiggle), head (x the dancer's head nods and tilts moved onto the upper body),
               travel (x the slide across the floor), squat (x the dancer's squats and rises as squash and
               stretch), follow (x the body leaning after the higher arm)
-  legs[]      leg events to translate (index from get_leg_events), each at a size; events not listed are not shown
+  legs[]      leg events to translate (index from get_leg_events), each at a size and optionally styled (put on an
+              accent, wind-up, time in the air, landing, held or snapped kick); events not listed are not shown
 
 rule_plan() is the hand-written pipeline as a fixed plan: every leg event translated, groove, squats, travel and
 follow at full size in every unit. It is a baseline, not a starting point for the agent.
@@ -80,6 +81,18 @@ PLAN_SCHEMA = {
                 "skip": {"type": "boolean", "description": "not shown (same as leaving the event out)"},
                 "size": {"type": "number", "minimum": 0.3, "maximum": 1.6,
                          "description": "x the event's standard translation (default 1)"},
+                "hit": {"type": "integer", "description": "frame (an accent) to put the key moment on: a jump's "
+                        "landing, a kick's full lean, a step's bob (moved at most 0.25 s)"},
+                "windup": {"type": "number", "minimum": 0.0, "maximum": 2.0,
+                           "description": "jump: x the wind-up squash before take-off (0 none, default 1)"},
+                "hang": {"type": "number", "minimum": 0.6, "maximum": 1.6,
+                         "description": "jump: x the time in the air (default 1)"},
+                "landing": {"type": "string", "enum": ["soft", "heavy", "bounce"],
+                            "description": "jump: soft (default: squash, small rebound), heavy (deeper, held, no "
+                                           "rebound), bounce (a second small hop)"},
+                "kick": {"type": "string", "enum": ["held", "snap"],
+                         "description": "kick: held (default: eased in, held while the leg is out) or snap (a quick "
+                                        "lean at the peak and back)"},
             },
             "required": ["index"]}},
         "emphasis": {"type": "array", "items": {
@@ -129,8 +142,21 @@ def knob_curves(plan: dict | None, score: dict | None, n: int, fps: float) -> di
 def leg_overrides(plan: dict | None) -> dict[int, dict]:
     if not plan:
         return {}
-    return {int(x["index"]): {"skip": bool(x.get("skip", False)), "size": float(np.clip(x.get("size", 1.0), 0.3, 1.6))}
-            for x in plan.get("legs", [])}
+    out = {}
+    for x in plan.get("legs", []):
+        ov = {"skip": bool(x.get("skip", False)), "size": float(np.clip(x.get("size", 1.0), 0.3, 1.6))}
+        if x.get("hit") is not None:
+            ov["hit"] = int(x["hit"])
+        if x.get("windup") is not None:
+            ov["windup"] = float(np.clip(x["windup"], 0.0, 2.0))
+        if x.get("hang") is not None:
+            ov["hang"] = float(np.clip(x["hang"], 0.6, 1.6))
+        if x.get("landing") in ("soft", "heavy", "bounce"):
+            ov["landing"] = x["landing"]
+        if x.get("kick") in ("held", "snap"):
+            ov["kick"] = x["kick"]
+        out[int(x["index"])] = ov
+    return out
 
 
 def emphasis_curves(plan: dict | None, n: int, fps: float, height: float) -> dict[str, np.ndarray]:

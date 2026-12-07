@@ -12,6 +12,15 @@ character's motion spec, using classic animation timing so each one reads clearl
   rise      hips go up, feet down    -> stretch
   travel    the dancer moves across  -> the whole character slides across
 
+Each listed event can be styled by the plan (all optional; left out = the standard translation above):
+  size      x the whole translation
+  hit       a frame (an accent) to put the event's key moment on: a jump's landing, a kick's full lean, a step's
+            bob; moved by at most `hit_max_s`
+  windup    x the wind-up before a jump (0 = none, 2 = a deep one, held longer)
+  hang      x the time in the air (a floaty hop or a quick one)
+  landing   soft (standard: squash and a small rebound), heavy (deeper, held, no rebound), bounce (a second small hop)
+  kick      held (standard: eased in, held while the leg is out) or snap (a quick lean at the peak and straight back)
+
 Output, per frame: lift (body heights), squash (+ squash / - stretch), tilt (deg, + toward the character's left)
 and shift (body heights, + toward the character's left).
 """
@@ -40,6 +49,9 @@ RULES = {
     "takeoff_stretch": 0.03,
     "kick_tilt_deg": 18.0, "kick_in_s": 0.25, "kick_out_s": 0.35, "kick_shift": 0.06, "kick_hop": 0.02,
     "step_hop": 0.04, "step_min_s": 0.2, "step_squash": 0.04, "step_tilt_deg": 5.0,
+    "hit_max_s": 0.25,
+    "heavy": {"squash": 1.5, "hold": 2.0}, "bounce": {"height": 0.3, "air_s": 0.2},
+    "snap_s": 0.12,
     "squat_gain": 0.6, "squat_max": 0.10, "squash_max": 0.12,
     "rise_gain": 0.3, "rise_max": 0.05,
     "travel_per_torso": 0.25, "travel_max": 0.15,
@@ -158,12 +170,17 @@ def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None,
             continue
         k = float(ov.get("size", 1.0))  # the agent's choice: scale this event's translation
         s, e, pk = ev["start"], ev["end"], ev["peak"]
+        if ov.get("hit") is not None:  # put the key moment on the chosen frame
+            key = e + 1 if ev["type"] == "jump" else pk
+            d = int(np.clip(int(ov["hit"]) - key, -RULES["hit_max_s"] * fps, RULES["hit_max_s"] * fps))
+            s, e, pk = s + d, e + d, pk + d
         if ev["type"] == "jump":
             g, lo, hi = RULES["jump_height"]
             h = float(np.clip(g * ev["size"], lo, hi)) * k
+            wind, hang = float(ov.get("windup", 1.0)), float(ov.get("hang", 1.0))
             # lands when the dancer lands, in the air at least jump_min_s: rising slowly, falling fast
-            a = max(2, int(RULES["anticipate_s"] * fps))       # a short wind-up before take-off
-            air = max(e - s + 2, RULES["jump_min_s"] * fps)
+            a = max(2, int(RULES["anticipate_s"] * fps * max(1.0, wind)))  # the wind-up before take-off
+            air = max(e - s + 2, RULES["jump_min_s"] * fps) * hang
             land_f = min(n - 1, max(e + 1, a + air))            # a hop at the very start lands a little late
             up_f = land_f - air
             apex = up_f + RULES["jump_rise_share"] * air
@@ -172,19 +189,36 @@ def translate(kp: dict, signals: dict, overrides: dict[int, dict] | None = None,
             arc = np.where(t < apex, 1 - (1 - rise) ** 2, 1 - fall ** 2) * ((t >= up_f) & (t <= land_f))
             lift = np.maximum(lift, h * arc)
             in_air |= arc > 0
-            squash += k * RULES["anticipate_squash"] * np.clip(1 - np.abs(t - up_f) / a, 0, 1) * (t <= up_f)
+            squash += k * wind * RULES["anticipate_squash"] * np.clip(1 - np.abs(t - up_f) / a, 0, 1) * (t <= up_f)
             squash -= k * RULES["takeoff_stretch"] * np.sin(np.pi * rise) * (t < apex)
             # landing: squash at once, hold, recover with a small rebound (a little stretch) and settle
-            hold, rec = RULES["land_hold_s"] * fps, RULES["land_s"] * fps
+            style = ov.get("landing", "soft")
+            hold, rec, depth = RULES["land_hold_s"] * fps, RULES["land_s"] * fps, RULES["land_squash"]
             dt = t - land_f
-            after = np.clip(dt - hold, 0, None)
-            land = np.where(dt < 0, 0, np.where(dt <= hold, 1.0, np.exp(-after / (rec / 2)) * np.cos(np.pi * after / rec)))
-            landing = np.where(np.abs(k * RULES["land_squash"] * land) > np.abs(landing),
-                               k * RULES["land_squash"] * land, landing)
+            if style == "heavy":  # lands hard: deeper, held longer, settles without a rebound
+                hold, depth = hold * RULES["heavy"]["hold"], depth * RULES["heavy"]["squash"]
+                after = np.clip(dt - hold, 0, None)
+                land = np.where(dt < 0, 0, np.where(dt <= hold, 1.0, np.exp(-after / (rec / 2))))
+            else:
+                after = np.clip(dt - hold, 0, None)
+                land = np.where(dt < 0, 0, np.where(dt <= hold, 1.0,
+                                                    np.exp(-after / (rec / 2)) * np.cos(np.pi * after / rec)))
+            if style == "bounce":  # bounces off the floor once more: a small, quick second hop
+                b_air = RULES["bounce"]["air_s"] * fps
+                b0 = land_f + hold
+                ph = np.clip((t - b0) / b_air, 0, 1)
+                hop2 = h * RULES["bounce"]["height"] * np.sin(np.pi * ph) * ((t >= b0) & (t <= b0 + b_air))
+                lift = np.maximum(lift, hop2)
+                in_air |= hop2 > 0
+                land = np.where(t > b0, 0, land) + np.where(t > b0 + b_air, 0.6 * np.exp(-(t - b0 - b_air) / (rec / 2)), 0)
+            landing = np.where(np.abs(k * depth * land) > np.abs(landing), k * depth * land, landing)
         elif ev["type"] == "kick":
             away = 1.0 if ev["side"] == "R" else -1.0          # lean away from the kicking leg
             # eased in before the leg goes out, held while it is out, eased back after
             a_in, a_out = RULES["kick_in_s"] * fps, RULES["kick_out_s"] * fps
+            if ov.get("kick") == "snap":  # a quick lean that peaks with the leg and comes straight back
+                a_in = a_out = RULES["snap_s"] * fps
+                s = e = pk
             x = np.clip(np.minimum((t - (s - a_in)) / a_in, 1 + (e - t) / a_out), 0, 1)
             env = x * x * (3 - 2 * x)
             size = min(1.0, ev["size"] / 0.4)

@@ -432,3 +432,28 @@ def test_a_head_tilt_bends_the_upper_body_and_never_turns_the_lean_round(synth):
     plain = retarget(kp, rig, signals=signals, beats=score["beats"], score=score)["channels"]
     assert np.allclose(head["root.quat"], plain["root.quat"], atol=1e-4)   # the whole body leans as the dancer does
     assert not np.allclose(head["body_upper.quat"], plain["body_upper.quat"], atol=1e-3)  # the upper body shows it
+
+
+def test_leg_events_can_be_styled_for_the_music(synth):
+    import numpy as np
+    from dancebuddy.agent.tools.dance.legs import translate
+    from dancebuddy.agent.tools.perception.signals import compute_signals
+
+    kp, _ = synth
+    n = len(kp["world"])
+    sig = {k: np.zeros(n) for k in ("floor_lift_L", "floor_lift_R")}
+    sig["floor_lift_L"][40:50] = sig["floor_lift_R"][40:50] = 0.5   # a jump, landing at frame 50
+    sig["floor_lift_R"][100:115] = np.r_[np.linspace(0.05, 0.5, 8), np.linspace(0.5, 0.05, 7)]  # a right kick
+    signals = {**compute_signals(kp), **sig}
+    std = translate(kp, signals, {0: {}, 1: {}})
+    land = lambda out: 30 + int(np.argmax(out["squash"][30:80]))
+    hit = translate(kp, signals, {0: {"hit": 54}, 1: {}})
+    assert land(hit) - land(std) == 4                             # the landing moves onto the accent
+    flat = translate(kp, signals, {0: {"windup": 0}, 1: {}})
+    assert flat["squash"][25:38].max() < std["squash"][25:38].max()  # no crouch before take-off
+    heavy = translate(kp, signals, {0: {"landing": "heavy"}, 1: {}})
+    assert heavy["squash"][50:62].max() > std["squash"][50:62].max()
+    bounce = translate(kp, signals, {0: {"landing": "bounce"}, 1: {}})
+    assert bounce["lift"][53:65].max() > std["lift"][53:65].max() + 0.01  # a second small hop
+    snap = translate(kp, signals, {0: {}, 1: {"kick": "snap"}})
+    assert (np.abs(snap["tilt"]) > 5).sum() < (np.abs(std["tilt"]) > 5).sum() / 2
