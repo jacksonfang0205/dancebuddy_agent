@@ -407,3 +407,24 @@ def test_head_moves_are_measured_from_the_dancers_resting_head(synth):
     # a head held at one angle the whole time is the dancer's resting pose: nothing to show
     assert np.allclose(still["body_upper.quat"], plain["body_upper.quat"], atol=1e-4)
     assert np.allclose(still["root.quat"], plain["root.quat"], atol=1e-4)
+
+
+def test_a_head_tilt_bends_the_upper_body_and_never_turns_the_lean_round(synth):
+    import numpy as np
+    from dancebuddy.agent.tools.dance.plan import default_plan
+    from dancebuddy.agent.tools.dance.retarget import retarget
+    from dancebuddy.agent.tools.perception.signals import compute_signals
+
+    kp, score = synth
+    rig = json.loads((ROOT / "assets" / "plush_soft_rig.json").read_text())
+    n = len(kp["world"])
+    tilt = np.zeros(n)
+    tilt[n // 2:] = -60.0                         # the head tilted hard against the body's lean
+    signals = {**compute_signals(kp), "head_tilt": tilt}
+    plan = default_plan(score)
+    for u in plan["units"]:
+        u["head"] = 1.0
+    head = retarget(kp, rig, signals=signals, beats=score["beats"], score=score, plan=plan)["channels"]
+    plain = retarget(kp, rig, signals=signals, beats=score["beats"], score=score)["channels"]
+    assert np.allclose(head["root.quat"], plain["root.quat"], atol=1e-4)   # the whole body leans as the dancer does
+    assert not np.allclose(head["body_upper.quat"], plain["body_upper.quat"], atol=1e-3)  # the upper body shows it

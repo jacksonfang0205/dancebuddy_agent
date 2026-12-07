@@ -39,6 +39,9 @@ SOFT = {"bend_share": 0.6,          # part of the side tilt shown as a bend (the
         "bulge_per_deg": 0.005}     # widening of the lower body per deg of bend (height shrinks to keep the volume)
 
 
+HEAD_TILT_MAX = 6.0  # deg: the upper body's bend for a sideways head tilt
+
+
 def soft_limit(x: np.ndarray, limit: float) -> np.ndarray:
     """Full size for small values, smoothly compressed toward the limit (peaks keep their timing)."""
     return limit * np.tanh(np.asarray(x, float) / limit)
@@ -530,14 +533,15 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
     side = side + lay["tilt"]                                  # a requested sway rocks the whole body
     # the dancer's head moves (the character has no neck), when the plan asks for them, measured from her own resting
     # head angle (the clip's median), so a head carried a little forward all the time is not a body bent forward
-    # the whole dance. A nod bends the upper body forward; a sideways head tilt rocks the whole body, which the
-    # arms ride along with (bent sideways, the upper body alone pushed into the arm hanging on that side)
+    # the whole dance. A nod bends the upper body forward. A sideways head tilt is only a small bend of the upper
+    # body on top of the body's lean: a dancer often tilts her head against her lean (toward a raised arm), and as a
+    # tilt of the whole body that turned the lean round; bent further, the upper body pushes into the arm hanging
+    # on that side (the arms hang from body_lower)
     def head_moves(key):
         x = np.asarray(signals.get(key, np.zeros(n)), float)
         return smooth(x - np.median(x), 1.0)
     nod = soft_limit(head_moves("head_nod") * knob["head"] + emph["nod"], 20.0)
-    htilt = head_moves("head_tilt") * knob["head"]
-    side = soft_limit(side + htilt, BODY["side_max"])
+    htilt = soft_limit(head_moves("head_tilt") * knob["head"], HEAD_TILT_MAX)
     hip_t = hip_tilt(kp, aspect)                               # + = the dancer's left hip higher
     sway = smooth(np.asarray(signals.get("hip_sway", np.zeros(n)), float), 1.5)
     lower_bend = soft_limit(0.5 * bend_c - SOFT["hip_bend"] * hip_t + SOFT["sway_bend"] * sway, SOFT["bend_max"])
@@ -546,8 +550,8 @@ def retarget(kp: dict, rig: dict, signals: dict | None = None, beats: list[int] 
     bulge = 1.0 + SOFT["bulge_per_deg"] * (np.abs(lower_bend) + 0.5 * np.abs(upper_bend_deg))
     body = [Rot.from_euler("z", turn[i], degrees=True) * Rot.from_euler("y", side[i], degrees=True)
             * Rot.from_euler("x", lean[i], degrees=True) for i in range(n)]
-    # upper body: S-shaped wiggle, plus the dancer's head nods when the plan asks for them
-    upper_bend = [Rot.from_euler("y", gv["bend"][i] + upper_bend_deg[i], degrees=True)
+    # upper body: S-shaped wiggle, plus the dancer's head nods and tilts when the plan asks for them
+    upper_bend = [Rot.from_euler("y", gv["bend"][i] + upper_bend_deg[i] + htilt[i], degrees=True)
                   * Rot.from_euler("x", nod[i], degrees=True) for i in range(n)]
 
     ch: dict[str, list] = {k: [] for k in ["root.quat", "root.loc", "root.squash"]}
